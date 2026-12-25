@@ -52,6 +52,7 @@ class LockFace(
 
     init {
         orientation = VERTICAL
+        clipToPadding = false
         setPadding(context.dp(12), 0, context.dp(12), context.dp(28))
         addView(status, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.statusBarHeight()).apply {
             marginStart = -context.dp(12)
@@ -85,6 +86,14 @@ class LockFace(
         addView(buttons, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             setMargins(context.dp(36), context.dp(12), context.dp(36), context.dp(22))
         })
+        // Panel menutupi garis beranda milik sistem, jadi digambar sendiri. Di layar kunci garis aslinya masih tampak.
+        if (showTime) {
+            addView(View(context).apply { background = panelCard(context, 3, 235) },
+                LayoutParams(context.dp(139), context.dp(5)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = -context.dp(20)
+                })
+        }
     }
 
     override fun start() {

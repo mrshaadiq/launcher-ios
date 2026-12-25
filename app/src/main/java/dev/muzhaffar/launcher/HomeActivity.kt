@@ -15,6 +15,8 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.DragEvent
 import android.view.HapticFeedbackConstants
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -295,7 +297,11 @@ class HomeActivity : Activity() {
     private fun updateDots() {
         // Seperti iOS: pil "Cari" saat diam, titik halaman saat digeser.
         val count = model.pages.size + 1
-        dots.text = if (paging) (0 until count).joinToString("  ") { if (it == pager.currentItem) "●" else "○" } else "Cari"
+        dots.text = if (!paging) "Cari" else SpannableString(List(count) { "●" }.joinToString("  ")).apply {
+            setSpan(ForegroundColorSpan(Color.argb(95, 255, 255, 255)), 0, length, 0)
+            val at = pager.currentItem * 3
+            if (at < length) setSpan(ForegroundColorSpan(Color.WHITE), at, at + 1, 0)
+        }
         dots.setCompoundDrawablesRelativeWithIntrinsicBounds(if (paging) 0 else R.drawable.ic_search, 0, 0, 0)
     }
 

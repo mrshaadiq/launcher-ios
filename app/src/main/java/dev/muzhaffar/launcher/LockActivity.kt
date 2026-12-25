@@ -3,6 +3,7 @@ package dev.muzhaffar.launcher
 import android.app.Activity
 import android.app.KeyguardManager
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -32,7 +33,11 @@ class LockActivity : Activity() {
         // Kalau HP punya PIN/pola, isi notifikasi tidak ditampilkan di layar kunci.
         face = LockFace(this, showTime = false, showText = !keyguard.isDeviceSecure, camera = LockFace.CAMERA_LOCKED) { unlock() }
         face.background = LockFace.backdrop(this)
-        setContentView(FrameLayout(this).apply { addView(face) })
+        setContentView(FrameLayout(this).apply {
+            // Wallpaper yang sama dengan Beranda, jadi yang terangkat terlihat menyambung.
+            background = BitmapDrawable(resources, Wallpaper.sharp(this@LockActivity))
+            addView(face)
+        })
         hideStatusBar()
     }
 

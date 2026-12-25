@@ -66,7 +66,11 @@ class NotificationStack(
 
     fun refresh() {
         removeAllViews()
-        val groups = NotifService.active.values.toList().asReversed().groupBy { it.packageName }
+        val groups = NotifService.active.values.toList().asReversed()
+            .groupBy { it.packageName }.mapValues { (_, items) ->
+                // Ringkasan grup bikinan sistem biasanya kosong; cukup tampil kalau tidak ada isinya.
+                items.filterNot { it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 }.ifEmpty { items.take(1) }
+            }
         expanded.retainAll(groups.filterValues { it.size > 1 }.keys)
         if (groups.isEmpty()) {
             confirmClear = false

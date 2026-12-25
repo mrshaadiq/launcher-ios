@@ -4,11 +4,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Outline
 import android.graphics.drawable.Drawable
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import androidx.dynamicanimation.animation.FloatValueHolder
 import androidx.dynamicanimation.animation.SpringAnimation
@@ -113,6 +116,21 @@ class PanelFrame(
         if (!closing) settle(false)
     }
 
+    /** Selama panel tampil, geseran dari tepi bawah menutup panel, bukan memulangkan aplikasi di bawahnya. */
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        windowInsetsController?.apply {
+            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsets.Type.systemBars())
+        }
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_UP) close()
+        return true
+    }
+
     // ---- Geser ke atas untuk menutup, ketuk area kosong ----
 
     private var downX = 0f
@@ -138,7 +156,7 @@ class PanelFrame(
         val dy = e.y - downY
         if (abs(dy) < slop * 1.5f || abs(dy) < abs(e.x - downX)) return false
         // Lembar notifikasi punya daftar yang bisa digulung, jadi hanya ditutup dari tepi bawah.
-        if (sheet && (dy > 0 || downY < height * 0.86f)) return false
+        if (sheet && (dy > 0 || downY < height * 0.78f)) return false
         dragging = true
         return true
     }
@@ -147,7 +165,7 @@ class PanelFrame(
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
-                if (!dragging && !content.busy && !(sheet && downY < height * 0.86f)) {
+                if (!dragging && !content.busy && !(sheet && downY < height * 0.78f)) {
                     dragging = abs(e.y - downY) > slop * 1.5f
                 }
                 if (dragging) {
@@ -157,7 +175,10 @@ class PanelFrame(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val v = tracker?.run { computeCurrentVelocity(1000); yVelocity } ?: 0f
+                val stolen = e.actionMasked == MotionEvent.ACTION_CANCEL && downY > height * 0.9f
                 when {
+                    // Sistem merebut geseran dari tepi bawah; maksudnya tetap menutup.
+                    stolen -> close()
                     dragging -> settle(open = if (abs(v) > 400) v > 0 else progress > 0.7f, velocity = v)
                     e.actionMasked == MotionEvent.ACTION_UP && !sheet && !content.busy -> close()
                 }
