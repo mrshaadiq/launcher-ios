@@ -116,7 +116,7 @@ class Widgets(private val activity: Activity, private val onChanged: () -> Unit)
     private fun calendar(): View = card().apply {
         val today = LocalDate.now()
         val month = YearMonth.from(today)
-        addView(text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())), 14f))
+        addView(text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("id", "ID"))), 14f))
         val grid = GridLayout(activity).apply { columnCount = 7 }
         fun add(view: View) {
             val spec = GridLayout.LayoutParams(

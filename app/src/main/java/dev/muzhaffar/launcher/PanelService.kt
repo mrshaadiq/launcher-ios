@@ -1,21 +1,34 @@
 package dev.muzhaffar.launcher
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.util.TypedValue
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
+import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.SpringForce
 
 /**
- * Menangkap geseran dari tepi atas layar dan menampilkan pusat kontrol.
+ * Menangkap geseran dari tepi atas layar dan menampilkan panel: separuh kanan = pusat kontrol,
+ * separuh kiri = notifikasi. Juga memunculkan lapisan kunci saat layar mati.
  *
- * Hanya memakai overlay aksesibilitas (TYPE_ACCESSIBILITY_OVERLAY). Tidak membaca isi layar
- * (canRetrieveWindowContent = false) dan tidak mengirim data keluar.
+ * Tidak membaca isi layar (canRetrieveWindowContent = false). Potret layar hanya dipakai sebagai
+ * latar buram panel, disimpan di memori saja.
  */
 class PanelService : AccessibilityService() {
 
@@ -23,14 +36,29 @@ class PanelService : AccessibilityService() {
     private var strip: View? = null
     private var panel: View? = null
     private var controls: ControlPanel? = null
+    private var opening = false
 
-    private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Prefs.PANEL_ENABLED) applyEnabled()
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            closePanel()
+            if (Prefs.lockEnabled(context)) {
+                try {
+                    startActivity(Intent(context, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) {
+                    // Sebagian HP melarang; kunci asli tetap jalan.
+                }
+            }
+        }
     }
 
     override fun onServiceConnected() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         Prefs.get(this).registerOnSharedPreferenceChangeListener(prefsListener)
+        registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         applyEnabled()
     }
 
@@ -55,13 +83,14 @@ class PanelService : AccessibilityService() {
 
     override fun onDestroy() {
         Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
+        runCatching { unregisterReceiver(screenReceiver) }
         closePanel()
         strip?.let { windowManager?.removeView(it) }
         strip = null
         super.onDestroy()
     }
 
-    /** Garis tipis di tepi atas. Geseran ke bawah lebih dari 40dp membuka panel. */
+    /** Garis tipis di tepi atas. Geseran ke bawah membuka panel. */
     private fun addStrip() {
         val view = View(this)
         var downY = 0f
@@ -76,7 +105,7 @@ class PanelService : AccessibilityService() {
                 MotionEvent.ACTION_MOVE, MotionEvent.ACTION_CANCEL -> {
                     if (!opened && e.rawY - downY > dp(16)) {
                         opened = true
-                        openPanel()
+                        openPanel(control = e.rawX > resources.displayMetrics.widthPixels / 2)
                     }
                 }
             }
@@ -104,24 +133,36 @@ class PanelService : AccessibilityService() {
         return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
     }
 
-    private fun openPanel() {
+    /** Potret layar sekali, blur, lalu tampilkan panel. Kalau gagal, pakai warna semi transparan. */
+    private fun openPanel(control: Boolean) {
+        if (panel != null || opening) return
+        opening = true
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(screenshot: ScreenshotResult) {
+                val blurred = screenshot.hardwareBuffer.use { buffer ->
+                    Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                        ?.copy(Bitmap.Config.ARGB_8888, false)
+                        ?.let { Wallpaper.blur(it, 10) }
+                }
+                show(control, blurred)
+            }
+
+            override fun onFailure(errorCode: Int) = show(control, null)
+        })
+    }
+
+    private fun show(control: Boolean, blurred: Bitmap?) {
+        opening = false
         if (panel != null) return
 
-        val cp = ControlPanel(this) { closePanel() }
-        cp.root.isClickable = true // sentuhan di dalam panel tidak menutupnya
+        val cp = ControlPanel(this, control) { closePanel() }
+        val dim = ColorDrawable(Color.argb(if (blurred == null) 225 else 110, 12, 14, 20))
+        val background: Drawable =
+            if (blurred == null) dim else LayerDrawable(arrayOf(BitmapDrawable(resources, blurred), dim))
 
-        // Latar redup. Ketuk di luar panel untuk menutup.
         val frame = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(90, 0, 0, 0))
-            setOnClickListener { closePanel() }
-            addView(
-                cp.root,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    resources.displayMetrics.heightPixels * 3 / 4,
-                    Gravity.TOP
-                )
-            )
+            this.background = background
+            addView(cp.root, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
 
         val lp = WindowManager.LayoutParams(
@@ -130,12 +171,21 @@ class PanelService : AccessibilityService() {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        )
+        ).apply {
+            // Menutupi seluruh layar, termasuk di balik status bar dan navigasi.
+            fitInsetsTypes = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
 
         windowManager?.addView(frame, lp)
         panel = frame
         controls = cp
         cp.start()
+
+        frame.alpha = 0f
+        frame.animate().alpha(1f).setDuration(140)
+        cp.root.translationY = -dp(120).toFloat()
+        cp.root.springTo(DynamicAnimation.TRANSLATION_Y, 0f, SpringForce.STIFFNESS_LOW, 0.75f)
     }
 
     private fun closePanel() {
@@ -144,7 +194,4 @@ class PanelService : AccessibilityService() {
         panel?.let { windowManager?.removeView(it) }
         panel = null
     }
-
-    private fun dp(v: Int): Int =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 }
