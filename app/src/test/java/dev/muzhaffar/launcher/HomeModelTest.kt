@@ -52,6 +52,18 @@ class HomeModelTest {
     }
 
     @Test
+    fun aplikasiYangDicopotTidakDiisiUlang() {
+        val start = syncHome(HomeModel.empty(), setOf("a/A", "b/B"))
+        val removed = start.copy(
+            dock = listOf("a/A", null, null, null),
+            hidden = setOf("b/B")
+        )
+        val after = syncHome(removed, setOf("a/A", "b/B"))
+        assertEquals(listOf("a/A", null, null, null), after.dock)
+        assertEquals(setOf("b/B"), after.hidden)
+    }
+
+    @Test
     fun halamanKosongDibelakangDibuang() {
         val many = (1..HomeModel.PER_PAGE + HomeModel.DOCK_SIZE + 1).map { "p/$it" }.toSet()
         val full = syncHome(HomeModel.empty(), many)
