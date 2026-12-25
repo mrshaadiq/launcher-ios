@@ -33,27 +33,28 @@
 
         <TextView
             android:id="@+id/dots"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="77dp"
+            android:layout_height="30dp"
             android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="8dp"
-            android:paddingStart="12dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="2dp"
+            android:layout_marginBottom="20dp"
+            android:drawablePadding="3dp"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
 
         <LinearLayout
             android:id="@+id/dock"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_marginEnd="12dp"
-            android:layout_marginBottom="12dp"
+            android:layout_height="103dp"
+            android:layout_marginStart="17dp"
+            android:layout_marginEnd="17dp"
+            android:layout_marginBottom="8dp"
             android:orientation="horizontal"
-            android:paddingTop="10dp"
-            android:paddingBottom="8dp" />
+            android:paddingStart="5dp"
+            android:paddingTop="20dp"
+            android:paddingEnd="5dp" />
 
     </LinearLayout>
 

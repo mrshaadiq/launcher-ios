@@ -18,8 +18,8 @@ fun Context.dp(v: Int): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
 /** Satu kotak: ikon di atas kaca, lalu nama. */
-class IconCell(context: Context) : LinearLayout(context) {
-    private val size = context.dp(60)
+class IconCell(context: Context, private val showLabel: Boolean = true) : LinearLayout(context) {
+    private val size = context.dp(Tokens.ICON)
     val icon = ImageView(context)
     private val label = TextView(context)
 
@@ -28,28 +28,29 @@ class IconCell(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER_HORIZONTAL
         label.setTextColor(Color.WHITE)
         label.setShadowLayer(context.dp(4).toFloat(), 0f, context.dp(1).toFloat(), Color.argb(160, 0, 0, 0))
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         label.maxLines = 1
         label.ellipsize = android.text.TextUtils.TruncateAt.END
         label.gravity = Gravity.CENTER_HORIZONTAL
         addView(icon, LayoutParams(size, size))
         addView(label, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = context.dp(4)
+            topMargin = context.dp(5)
         })
+        if (!showLabel) label.visibility = GONE
     }
 
     fun show(slot: Slot?, installed: Map<String, LauncherActivityInfo>) {
         when (slot) {
             is Slot.App -> {
                 val info = installed[slot.id]
-                icon.background = GlassDrawable(icon, size * 0.24f)
-                icon.setPadding(context.dp(6), context.dp(6), context.dp(6), context.dp(6))
+                icon.background = null
+                icon.setPadding(0, 0, 0, 0)
                 icon.setImageBitmap(bitmap(slot.id, info))
                 label.text = info?.label ?: "(dicopot)"
             }
             is Slot.Folder -> {
-                icon.background = GlassDrawable(icon, size * 0.24f, 0.3f)
-                icon.setPadding(context.dp(7), context.dp(7), context.dp(7), context.dp(7))
+                icon.background = GlassDrawable(icon, size * 0.25f, 0.3f)
+                icon.setPadding(context.dp(11), context.dp(11), context.dp(11), context.dp(11))
                 icon.setImageBitmap(mosaic(slot, installed))
                 label.text = slot.name
             }
@@ -62,18 +63,19 @@ class IconCell(context: Context) : LinearLayout(context) {
     }
 
     private fun bitmap(id: String, info: LauncherActivityInfo?): Bitmap? =
-        AppIcons.get(id, size) { info?.getIcon(resources.displayMetrics.densityDpi) }
+        AppIcons.get(id, size, bleed = id.startsWith(context.packageName)) { info?.getIcon(resources.displayMetrics.densityDpi) }
 
-    /** Pratinjau folder: empat ikon pertama. */
+    /** Pratinjau folder: sembilan ikon pertama, tiga kolom. */
     private fun mosaic(folder: Slot.Folder, installed: Map<String, LauncherActivityInfo>): Bitmap {
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val inner = size - 2 * context.dp(11)
+        val out = Bitmap.createBitmap(inner, inner, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        val gap = size / 16
-        val cell = (size - gap) / 2
-        folder.ids.take(4).forEachIndexed { i, id ->
-            val x = (i % 2) * (cell + gap)
-            val y = (i / 2) * (cell + gap)
+        val gap = context.dp(3)
+        val cell = (inner - 2 * gap) / 3
+        folder.ids.take(9).forEachIndexed { i, id ->
+            val x = (i % 3) * (cell + gap)
+            val y = (i / 3) * (cell + gap)
             bitmap(id, installed[id])?.let { canvas.drawBitmap(it, null, Rect(x, y, x + cell, y + cell), paint) }
         }
         return out

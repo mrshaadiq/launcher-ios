@@ -31,6 +31,7 @@ class HomeActivity : Activity() {
     private lateinit var pager: ViewPager2
     private lateinit var dockRow: LinearLayout
     private lateinit var dots: TextView
+    private var paging = false
     private lateinit var done: TextView
     private lateinit var edges: List<View>
     private lateinit var widgets: Widgets
@@ -74,9 +75,15 @@ class HomeActivity : Activity() {
                 GlassDrawable.invalidateTree(pager)
             }
             override fun onPageSelected(position: Int) = updateDots()
+            override fun onPageScrollStateChanged(state: Int) {
+                paging = state != ViewPager2.SCROLL_STATE_IDLE
+                updateDots()
+            }
         })
 
         done.setOnClickListener { setEditing(false) }
+        dots.typeface = Tokens.semibold(this)
+        dots.setOnClickListener { startActivity(Intent(this, AllAppsActivity::class.java)) }
         edges.forEachIndexed { i, edge -> edge.setOnDragListener { _, e -> onEdgeDrag(e, if (i == 0) -1 else 1) } }
     }
 
@@ -93,8 +100,8 @@ class HomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         root.background = BitmapDrawable(resources, Wallpaper.sharp(this))
-        dockRow.background = GlassDrawable(dockRow, dp(30).toFloat())
-        dots.background = GlassDrawable(dots, dp(10).toFloat())
+        dockRow.background = GlassDrawable(dockRow, dp(Tokens.RADIUS_DOCK).toFloat())
+        dots.background = GlassDrawable(dots, dp(16).toFloat())
         done.background = GlassDrawable(done, dp(16).toFloat())
         refresh()
     }
@@ -173,8 +180,10 @@ class HomeActivity : Activity() {
     }
 
     private fun updateDots() {
+        // Seperti iOS: pil "Cari" saat diam, titik halaman saat digeser.
         val count = model.pages.size + 1
-        dots.text = (0 until count).joinToString("  ") { if (it == pager.currentItem) "●" else "○" }
+        dots.text = if (paging) (0 until count).joinToString("  ") { if (it == pager.currentItem) "●" else "○" } else "Cari"
+        dots.setCompoundDrawablesRelativeWithIntrinsicBounds(if (paging) 0 else R.drawable.ic_search, 0, 0, 0)
     }
 
     private fun renderDock() {
@@ -190,7 +199,7 @@ class HomeActivity : Activity() {
     // ---- Ikon, seret, dan folder ----
 
     private fun cell(slot: Slot?, pos: Pos): IconCell {
-        val box = IconCell(this)
+        val box = IconCell(this, showLabel = pos !is Pos.Dock)
         box.show(slot, installed)
         box.setOnDragListener { v, e -> onCellDrag(v as IconCell, pos, e) }
         if (slot == null) {
@@ -365,7 +374,7 @@ class HomeActivity : Activity() {
     private fun gridPage(index: Int, height: Int): View {
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val page = model.pages[index]
-        val rowHeight = height / HomeModel.ROWS
+        val rowHeight = minOf(height / HomeModel.ROWS, dp(100))
         var first = 0
         if (index == 0) {
             first = page.takeWhile { it == Slot.Blocked }.size / HomeModel.COLUMNS
@@ -432,7 +441,7 @@ class HomeActivity : Activity() {
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                setPadding(dp(12), dp(16), dp(12), dp(4))
+                setPadding(dp(16), dp(28), dp(16), dp(4))
             }
             return object : RecyclerView.ViewHolder(frame) {}
         }
