@@ -21,6 +21,11 @@ object Prefs {
     /** Pemindah aplikasi gaya iOS, menggantikan tampilan recents bawaan. */
     fun switcherEnabled(context: Context): Boolean = get(context).getBoolean(SWITCHER_ENABLED, true)
 
+    const val APPEARANCE = "appearance"
+
+    /** 0 = ikut sistem, 1 = terang, 2 = gelap. */
+    fun appearance(context: Context): Int = get(context).getInt(APPEARANCE, 0)
+
     fun get(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 

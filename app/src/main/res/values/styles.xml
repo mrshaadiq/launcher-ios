@@ -16,6 +16,10 @@
         <item name="android:windowAnimationStyle">@style/Animasi.Pudar</item>
     </style>
 
+    <style name="Theme.Beranda.Pengaturan">
+        <item name="android:windowBackground">@color/settings_bg</item>
+    </style>
+
     <style name="Animasi.Dorong" parent="@android:style/Animation.Activity">
         <item name="android:activityOpenEnterAnimation">@anim/push_enter</item>
         <item name="android:activityOpenExitAnimation">@anim/push_exit</item>

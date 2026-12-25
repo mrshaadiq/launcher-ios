@@ -6,6 +6,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.View
 import android.view.ViewGroup
@@ -61,26 +62,27 @@ fun Context.groupCard(): LinearLayout = LinearLayout(this).apply {
     )
 }
 
-/** Saklar hijau iOS: jalur lonjong, tombol putih bulat. */
-fun Switch.iosStyle(): Switch = apply {
+/** Saklar hijau iOS: jalur lonjong, tombol putih lonjong. */
+fun Switch.iosStyle(off: Int = Color.rgb(57, 57, 61)): Switch = apply {
     fun track(color: Int) = GradientDrawable().apply {
         setColor(color)
-        cornerRadius = context.dp(16).toFloat()
-        setSize(context.dp(52), context.dp(32))
+        cornerRadius = context.dp(14).toFloat()
+        setSize(context.dp(64), context.dp(28))
     }
     trackTintList = null
     thumbTintList = null
     trackDrawable = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_checked), track(Tokens.GREEN))
-        addState(intArrayOf(), track(Color.rgb(57, 57, 61)))
+        addState(intArrayOf(), track(off))
     }
-    // Tombol 28 di dalam jalur 32: jarak 2 di sekelilingnya.
-    thumbDrawable = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
+    // Tombol 39x24 di dalam jalur 64x28: jarak 2 di sekelilingnya.
+    // LayerDrawable, bukan InsetDrawable: Switch melebarkan tombol sebesar padding InsetDrawable.
+    thumbDrawable = LayerDrawable(arrayOf(GradientDrawable().apply {
         setColor(Color.WHITE)
-        setSize(context.dp(28), context.dp(28))
-    }, context.dp(2))
-    switchMinWidth = context.dp(52)
+        cornerRadius = context.dp(12).toFloat()
+        setSize(context.dp(39), context.dp(24))
+    })).apply { setLayerInset(0, context.dp(2), context.dp(2), context.dp(2), context.dp(2)) }
+    switchMinWidth = context.dp(64)
     showText = false
     background = null
 }

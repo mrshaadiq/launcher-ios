@@ -28,6 +28,13 @@ import java.time.format.DateTimeFormatter
 @SuppressLint("ViewConstructor")
 class StatusBar(context: Context, private val showTime: Boolean = true) : View(context) {
 
+    /** Warna tulisan dan ikon; hitam di atas latar terang. */
+    var ink = Color.WHITE
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Tokens.semibold(context) }
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val telephony = context.getSystemService(TelephonyManager::class.java)
@@ -59,7 +66,7 @@ class StatusBar(context: Context, private val showTime: Boolean = true) : View(c
         val d = resources.displayMetrics.density
         val mid = height / 2f
         paint.style = Paint.Style.FILL
-        paint.color = Color.WHITE
+        paint.color = ink
         if (showTime) {
             val pattern = if (DateFormat.is24HourFormat(context)) "HH.mm" else "h.mm"
             paint.textSize = 17 * d
@@ -78,11 +85,11 @@ class StatusBar(context: Context, private val showTime: Boolean = true) : View(c
         canvas.drawRoundRect(RectF(right - 25 * d, mid - 6.5f * d, right, mid + 6.5f * d), 4 * d, 4 * d, paint)
         paint.style = Paint.Style.FILL
         canvas.drawRoundRect(RectF(right + 1.5f * d, mid - 2 * d, right + 3 * d, mid + 2 * d), d, d, paint)
-        paint.color = if (charging) Tokens.GREEN else if (level <= 20) Tokens.RED else Color.WHITE
+        paint.color = if (charging) Tokens.GREEN else if (level <= 20) Tokens.RED else ink
         val fill = 21 * d * level / 100f
         canvas.drawRoundRect(RectF(right - 23 * d, mid - 4.5f * d, right - 23 * d + fill, mid + 4.5f * d), 2 * d, 2 * d, paint)
         right -= 32 * d
-        paint.color = Color.WHITE
+        paint.color = ink
 
         // Wi-Fi: tiga busur, hanya saat tersambung.
         val wifi = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
