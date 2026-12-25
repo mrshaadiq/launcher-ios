@@ -15,10 +15,14 @@ fun View.springTo(
     stiffness: Float = SpringForce.STIFFNESS_MEDIUM,
     damping: Float = SpringForce.DAMPING_RATIO_LOW_BOUNCY
 ) {
-    val anim = SpringAnimation(this, property, target)
+    // Satu animasi per properti: dua pegas yang jalan bersamaan (ketukan cepat) bisa berhenti di ukuran salah.
+    @Suppress("UNCHECKED_CAST")
+    val running = getTag(R.id.springs) as? HashMap<DynamicAnimation.ViewProperty, SpringAnimation>
+        ?: HashMap<DynamicAnimation.ViewProperty, SpringAnimation>().also { setTag(R.id.springs, it) }
+    val anim = running.getOrPut(property) { SpringAnimation(this, property).apply { spring = SpringForce() } }
     anim.spring.stiffness = stiffness
     anim.spring.dampingRatio = damping
-    anim.start()
+    anim.animateToFinalPosition(target)
 }
 
 /** Mengecil saat ditekan, membal saat dilepas. Tidak menelan sentuhan. */
