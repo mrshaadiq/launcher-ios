@@ -31,6 +31,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".AllAppsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".UjiActivity"
+            android:exported="false" />
+
     </application>
 
 </manifest>

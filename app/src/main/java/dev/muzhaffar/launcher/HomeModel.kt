@@ -15,7 +15,9 @@ sealed class Slot {
  */
 data class HomeModel(
     val pages: List<List<Slot?>>,
-    val dock: List<String?>
+    val dock: List<String?>,
+    /** Aplikasi yang sengaja dicopot dari home. Tidak dimasukkan lagi otomatis, tetap ada di Semua aplikasi. */
+    val hidden: Set<String> = emptySet()
 ) {
     companion object {
         const val COLUMNS = 4
@@ -61,7 +63,7 @@ fun syncHome(model: HomeModel, installed: Set<String>): HomeModel {
     }.toMutableList()
 
     // Aplikasi yang belum punya tempat di mana pun.
-    val fresh = installed.filter { it !in present }.sorted()
+    val fresh = installed.filter { it !in present && it !in model.hidden }.sorted()
     val queue = fresh.toMutableList()
 
     for (i in dock.indices) {
@@ -85,5 +87,9 @@ fun syncHome(model: HomeModel, installed: Set<String>): HomeModel {
     // Halaman kosong di belakang dibuang, supaya tidak ada halaman mati.
     while (pages.size > 1 && pages.last().all { it == null }) pages.removeAt(pages.size - 1)
 
-    return HomeModel(pages = pages.map { it.toList() }, dock = dock.toList())
+    return HomeModel(
+        pages = pages.map { it.toList() },
+        dock = dock.toList(),
+        hidden = model.hidden.filter { it in installed }.toSet()
+    )
 }
