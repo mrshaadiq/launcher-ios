@@ -14,7 +14,6 @@ import android.provider.MediaStore
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.widget.ImageView
 import android.widget.Space
 import android.view.ViewGroup
@@ -104,15 +103,8 @@ class LockActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(dp(58), dp(58)))
         column.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            setMargins(dp(30), dp(12), dp(30), dp(30))
+            setMargins(dp(30), dp(12), dp(30), dp(20))
         })
-        // Garis beranda: tanda bahwa digeser ke atas untuk membuka.
-        val bar = View(this).apply {
-            background = panelCard(this@LockActivity, 3, 255)
-            contentDescription = "Geser ke atas untuk membuka"
-        }
-        column.addView(bar, LinearLayout.LayoutParams(dp(144), dp(5)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-
         setContentView(column)
     }
 
