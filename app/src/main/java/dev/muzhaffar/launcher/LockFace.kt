@@ -11,6 +11,8 @@ import android.graphics.drawable.LayerDrawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.provider.MediaStore
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -20,7 +22,15 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Space
 import android.widget.TextClock
+import android.widget.TextView
 import android.widget.Toast
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Tanggal layar kunci, misalnya "Sabtu, 26 Desember". */
+fun lockDate(day: LocalDate): String =
+    day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguageTag("id-ID")))
 
 /**
  * Wajah layar kunci: tanggal, jam besar, notifikasi, senter, kamera. Di iOS pusat notifikasi adalah
@@ -59,8 +69,16 @@ class LockFace(
             marginEnd = -context.dp(12)
             bottomMargin = context.dp(22)
         })
-        addView(clock("EEEE, d MMMM", "EEEE, d MMMM", TypedValue.COMPLEX_UNIT_SP, 21f))
-        addView(clock("HH:mm", "h:mm", TypedValue.COMPLEX_UNIT_DIP, 104f))
+        // Tanggal selalu berbahasa Indonesia seperti teks lain; TextClock mengikuti bahasa sistem.
+        val date = TextView(context).apply { lockStyle(TypedValue.COMPLEX_UNIT_SP, 21f) }
+        addView(date)
+        addView(TextClock(context).apply {
+            lockStyle(TypedValue.COMPLEX_UNIT_DIP, 104f)
+            // Jam berganti tiap menit, jadi tanggal ikut benar setelah tengah malam.
+            doAfterTime { date.text = lockDate(LocalDate.now()) }
+            format24Hour = "HH.mm"
+            format12Hour = "h.mm"
+        })
 
         val scroll = ScrollView(context).apply {
             isFillViewport = true
@@ -107,9 +125,16 @@ class LockFace(
         NotifService.onChanged = null
     }
 
-    private fun clock(h24: String, h12: String, unit: Int, size: Float) = TextClock(context).apply {
-        format24Hour = h24
-        format12Hour = h12
+    private fun TextClock.doAfterTime(action: () -> Unit) {
+        action()
+        addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable) = action()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+    }
+
+    private fun TextView.lockStyle(unit: Int, size: Float) {
         gravity = Gravity.CENTER
         includeFontPadding = false
         setTextColor(Color.argb(240, 255, 255, 255))
