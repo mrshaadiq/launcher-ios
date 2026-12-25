@@ -1,0 +1,89 @@
+package dev.muzhaffar.launcher
+
+/** Isi satu kotak di grid home. */
+sealed class Slot {
+    /** Satu aplikasi, id = "paket/kelas" dari ComponentName. */
+    data class App(val id: String) : Slot()
+
+    /** Folder berisi beberapa aplikasi. */
+    data class Folder(val name: String, val ids: List<String>) : Slot()
+}
+
+/**
+ * Susunan home: halaman-halaman grid, lalu dock.
+ * Kosong (null) berarti kotak tidak terisi.
+ */
+data class HomeModel(
+    val pages: List<List<Slot?>>,
+    val dock: List<String?>
+) {
+    companion object {
+        const val COLUMNS = 4
+        const val ROWS = 6
+        const val PER_PAGE = COLUMNS * ROWS
+        const val DOCK_SIZE = 4
+
+        fun empty(): HomeModel = HomeModel(
+            pages = listOf(List(PER_PAGE) { null }),
+            dock = List(DOCK_SIZE) { null }
+        )
+    }
+}
+
+/**
+ * Menyesuaikan susunan dengan daftar aplikasi yang terpasang sekarang:
+ * - aplikasi yang sudah dicopot dikosongkan dari grid dan dock,
+ * - aplikasi baru ditaruh di kotak kosong pertama, membuat halaman baru bila perlu.
+ * Aplikasi yang masih ada tetap di tempatnya.
+ */
+fun syncHome(model: HomeModel, installed: Set<String>): HomeModel {
+    val present = mutableSetOf<String>()
+
+    val pages = model.pages.map { page ->
+        page.map { slot ->
+            when (slot) {
+                null -> null
+                is Slot.App -> if (slot.id in installed && present.add(slot.id)) slot else null
+                is Slot.Folder -> {
+                    val kept = slot.ids.filter { it in installed && present.add(it) }
+                    when {
+                        kept.isEmpty() -> null
+                        kept.size == 1 -> Slot.App(kept[0])
+                        else -> Slot.Folder(slot.name, kept)
+                    }
+                }
+            }
+        }.toMutableList<Slot?>()
+    }.toMutableList()
+
+    val dock = model.dock.map { id ->
+        if (id != null && id in installed && present.add(id)) id else null
+    }.toMutableList()
+
+    // Aplikasi yang belum punya tempat di mana pun.
+    val fresh = installed.filter { it !in present }.sorted()
+    val queue = fresh.toMutableList()
+
+    for (i in dock.indices) {
+        if (dock[i] == null && queue.isNotEmpty()) dock[i] = queue.removeAt(0)
+    }
+
+    for (page in pages) {
+        for (i in page.indices) {
+            if (page[i] == null && queue.isNotEmpty()) page[i] = Slot.App(queue.removeAt(0))
+        }
+    }
+    while (queue.isNotEmpty()) {
+        val page = MutableList<Slot?>(HomeModel.PER_PAGE) { null }
+        for (i in page.indices) {
+            if (queue.isEmpty()) break
+            page[i] = Slot.App(queue.removeAt(0))
+        }
+        pages.add(page)
+    }
+
+    // Halaman kosong di belakang dibuang, supaya tidak ada halaman mati.
+    while (pages.size > 1 && pages.last().all { it == null }) pages.removeAt(pages.size - 1)
+
+    return HomeModel(pages = pages.map { it.toList() }, dock = dock.toList())
+}

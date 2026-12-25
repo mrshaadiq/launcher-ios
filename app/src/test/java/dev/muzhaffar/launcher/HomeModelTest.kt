@@ -1,0 +1,61 @@
+package dev.muzhaffar.launcher
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class HomeModelTest {
+
+    private fun ids(model: HomeModel): List<String?> =
+        model.pages.first().map { (it as? Slot.App)?.id }
+
+    @Test
+    fun aplikasiBaruMasukKotakKosongPertama() {
+        val m = syncHome(HomeModel.empty(), setOf("a/A", "b/B"))
+        assertEquals(listOf("a/A", "b/B"), m.dock.filterNotNull())
+        assertEquals(null, m.pages.first()[0])
+    }
+
+    @Test
+    fun aplikasiYangDicopotDikosongkan() {
+        val start = syncHome(HomeModel.empty(), setOf("a/A", "b/B", "c/C"))
+        val after = syncHome(start, setOf("a/A", "c/C"))
+        assertEquals(listOf("a/A", null, "c/C"), after.dock.take(3))
+    }
+
+    @Test
+    fun aplikasiYangTetapTidakPindah() {
+        val start = syncHome(HomeModel.empty(), setOf("a/A", "b/B", "c/C", "d/D", "e/E"))
+        val after = syncHome(start, setOf("a/A", "b/B", "c/C", "d/D", "e/E", "f/F"))
+        assertEquals(start.dock, after.dock)
+        assertEquals(start.pages.first()[0], after.pages.first()[0])
+        assertEquals(Slot.App("f/F"), after.pages.first()[1])
+    }
+
+    @Test
+    fun halamanBaruSaatKotakPenuh() {
+        val many = (1..(HomeModel.PER_PAGE + HomeModel.DOCK_SIZE + 1)).map { "p/$it" }.toSet()
+        val m = syncHome(HomeModel.empty(), many)
+        assertEquals(2, m.pages.size)
+        assertNull(m.pages[1].last())
+        assertEquals(1, m.pages[1].count { it != null })
+    }
+
+    @Test
+    fun folderKehilanganAnggotaJadiAplikasiTunggal() {
+        val m = HomeModel(
+            pages = listOf(listOf(Slot.Folder("Alat", listOf("a/A", "b/B")), null, null, null) + List(20) { null }),
+            dock = List(HomeModel.DOCK_SIZE) { null }
+        )
+        val after = syncHome(m, setOf("a/A"))
+        assertEquals(Slot.App("a/A"), after.pages.first()[0])
+    }
+
+    @Test
+    fun halamanKosongDibelakangDibuang() {
+        val many = (1..HomeModel.PER_PAGE + HomeModel.DOCK_SIZE + 1).map { "p/$it" }.toSet()
+        val full = syncHome(HomeModel.empty(), many)
+        val after = syncHome(full, emptySet())
+        assertEquals(1, after.pages.size)
+    }
+}
