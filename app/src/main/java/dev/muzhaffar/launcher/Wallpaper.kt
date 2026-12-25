@@ -19,6 +19,7 @@ import java.io.File
 object Wallpaper {
     /** Salinan buram berukuran 1/SCALE layar. */
     const val SCALE = 8
+    private const val GLASS_SCALE = 5
 
     private var sharp: Bitmap? = null
     private var blurred: Bitmap? = null
@@ -40,15 +41,21 @@ object Wallpaper {
 
     fun blurred(context: Context): Bitmap = blurred ?: blur(sharp(context), SCALE).also { blurred = it }
 
+    private var glass: GlassSource? = null
+
+    /** Latar untuk kaca: buramnya lebih tipis dari blurred(), karena kaca cair masih menembuskan bentuk. */
+    fun glass(context: Context): GlassSource =
+        glass ?: GlassSource(blur(sharp(context), GLASS_SCALE, 2), GLASS_SCALE.toFloat()).also { glass = it }
+
     /** Gambar dikecilkan 1/scale lalu diblur. Juga dipakai untuk potret layar di balik panel. */
-    fun blur(source: Bitmap, scale: Int): Bitmap {
+    fun blur(source: Bitmap, scale: Int, radius: Int = 3): Bitmap {
         val w = maxOf(1, source.width / scale)
         val h = maxOf(1, source.height / scale)
         val small = Bitmap.createScaledBitmap(source, w, h, true)
         val px = IntArray(w * h)
         small.getPixels(px, 0, w, 0, 0, w, h)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        out.setPixels(boxBlur(px, w, h, 3), 0, w, 0, 0, w, h)
+        out.setPixels(boxBlur(px, w, h, radius), 0, w, 0, 0, w, h)
         return out
     }
 
@@ -70,6 +77,7 @@ object Wallpaper {
         }
         sharp = cropped
         blurred = blur(cropped, SCALE)
+        glass = null
         version++
     }
 

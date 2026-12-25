@@ -89,7 +89,10 @@ class FolderOverlay(
             setPadding(context.dp(12), context.dp(20), context.dp(12), context.dp(4))
             addView(grid)
         }
-        card.background = GlassDrawable(card, context.dp(40).toFloat(), 0.22f)
+        card.background = GlassDrawable(card, context.dp(40).toFloat(), 0.16f) {
+            // Seredup latar buram di belakangnya, supaya kartunya tidak menyala sendiri.
+            Wallpaper.glass(context).let { GlassSource(it.bitmap, it.scale, 0.27f) }
+        }
 
         column.apply {
             orientation = LinearLayout.VERTICAL
