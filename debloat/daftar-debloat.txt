@@ -1,0 +1,12 @@
+# Daftar aplikasi yang akan dinonaktifkan.
+# BELUM DITINJAU PEMILIK. Jangan jalankan nonaktifkan.ps1 -Jalankan sebelum daftar ini diisi dan disetujui.
+#
+# Cara mengisi:
+#   1. Jalankan lihat-paket.ps1 (hanya membaca) untuk membuat paket-HP.txt
+#   2. Pilih paket yang mau dinonaktifkan, tulis satu per baris di bawah ini
+#   3. Pemilik meninjau daftarnya, lalu baru jalankan nonaktifkan.ps1 -Jalankan
+#
+# Yang tidak boleh masuk daftar (dilindungi skrip juga): launcher XOS, systemui, settings, telepon, paket android inti.
+#
+# Contoh (uji coba di emulator, aman dinonaktifkan dan dikembalikan):
+# com.google.android.apps.safetyhub
