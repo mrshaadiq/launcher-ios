@@ -24,9 +24,25 @@ class PanelService : AccessibilityService() {
     private var panel: View? = null
     private var controls: ControlPanel? = null
 
+    private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == Prefs.PANEL_ENABLED) applyEnabled()
+    }
+
     override fun onServiceConnected() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        addStrip()
+        Prefs.get(this).registerOnSharedPreferenceChangeListener(prefsListener)
+        applyEnabled()
+    }
+
+    /** Garis tepi dipasang hanya kalau pusat kontrol aktif di pengaturan launcher. */
+    private fun applyEnabled() {
+        if (Prefs.panelEnabled(this)) {
+            if (strip == null) addStrip()
+        } else {
+            closePanel()
+            strip?.let { windowManager?.removeView(it) }
+            strip = null
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -38,6 +54,7 @@ class PanelService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
         closePanel()
         strip?.let { windowManager?.removeView(it) }
         strip = null

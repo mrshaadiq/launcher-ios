@@ -45,6 +45,9 @@ class AllAppsActivity : Activity() {
         findViewById<Button>(R.id.btn_uji).setOnClickListener {
             startActivity(Intent(this, UjiActivity::class.java))
         }
+        findViewById<Button>(R.id.btn_settings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
 
         filter("")
     }
