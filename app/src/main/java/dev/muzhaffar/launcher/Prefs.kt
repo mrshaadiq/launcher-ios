@@ -8,6 +8,14 @@ object Prefs {
     private const val FILE = "beranda"
     const val PANEL_ENABLED = "panel_enabled"
 
+    const val GLASS_TINT = "glass_tint"
+    const val LOCK_ENABLED = "lock_enabled"
+
+    /** Kepekatan kaca dalam persen, 0 (bening) sampai 60 (pekat). */
+    fun glassTint(context: Context): Int = get(context).getInt(GLASS_TINT, 16)
+
+    fun lockEnabled(context: Context): Boolean = get(context).getBoolean(LOCK_ENABLED, true)
+
     fun get(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 

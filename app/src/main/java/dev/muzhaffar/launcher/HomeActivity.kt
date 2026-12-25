@@ -62,11 +62,16 @@ class HomeActivity : Activity() {
             startActivity(Intent(this, AllAppsActivity::class.java))
         }
 
-        // Latar gelap bergradasi sebagai pengganti wallpaper, supaya kaca di ikon terlihat.
-        findViewById<View>(R.id.root).background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.rgb(20, 36, 60), Color.rgb(8, 12, 22))
-        )
+        // Wallpaper digambar sampai ke balik status bar dan navigasi.
+        window.setDecorFitsSystemWindows(false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                GlassDrawable.invalidateTree(pager)
+            }
+        })
+        dockRow.background = GlassDrawable(dockRow, dp(28).toFloat())
 
         widgetBox = findViewById(R.id.widgets)
         widgetHost = AppWidgetHost(this, WIDGET_HOST_ID)
@@ -85,6 +90,9 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        findViewById<View>(R.id.root).background =
+            android.graphics.drawable.BitmapDrawable(resources, Wallpaper.sharp(this))
+        dockRow.background = GlassDrawable(dockRow, dp(28).toFloat())
         refresh()
         renderWidgets()
     }
@@ -206,13 +214,7 @@ class HomeActivity : Activity() {
         }
 
         val icon = ImageView(this).apply {
-            // Kotak kaca tipis di belakang ikon: isi transparan, tepi putih halus.
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = iconPx * 0.24f
-                setColor(Color.argb(40, 255, 255, 255))
-                setStroke(dp(1), Color.argb(60, 255, 255, 255))
-            }
+            background = GlassDrawable(this, iconPx * 0.24f)
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
         val label = TextView(this).apply {

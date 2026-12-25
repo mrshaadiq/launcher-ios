@@ -5,8 +5,11 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.Settings
+import android.widget.SeekBar
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -21,6 +24,10 @@ import android.widget.Toast
 
 /** Halaman Settings bergaya iOS: kartu-kartu berisi baris pengaturan. Sebagian besar membuka layar Android asli. */
 class SettingsActivity : Activity() {
+
+    private companion object {
+        const val REQ_WALLPAPER = 1
+    }
 
     private lateinit var panelStatus: TextView
     private lateinit var notifStatus: TextView
@@ -56,7 +63,24 @@ class SettingsActivity : Activity() {
 
         content.addView(section("Tampilan"))
         val card3 = card()
-        card3.addView(action("Ganti wallpaper") { openSafely(Intent(Intent.ACTION_SET_WALLPAPER)) })
+        card3.addView(action("Ganti wallpaper") { pickWallpaper() })
+        card3.addView(TextView(this).apply {
+            text = "Kaca: bening ↔ pekat"
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(8), dp(16), 0)
+        })
+        card3.addView(SeekBar(this).apply {
+            max = 60
+            progress = Prefs.glassTint(this@SettingsActivity)
+            setPadding(dp(24), dp(8), dp(24), dp(16))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                    if (fromUser) Prefs.get(this@SettingsActivity).edit().putInt(Prefs.GLASS_TINT, value).apply()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+        })
         content.addView(card3)
 
         content.addView(section("Lainnya"))
@@ -94,6 +118,35 @@ class SettingsActivity : Activity() {
         val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
         val me = ComponentName(this, NotifService::class.java).flattenToString()
         return enabled.split(':').any { it == me }
+    }
+
+    /** Pemilih foto Android, tanpa izin akses file. */
+    private fun pickWallpaper() {
+        val intent = if (Build.VERSION.SDK_INT >= 33) {
+            Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+        } else {
+            Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+        }
+        try {
+            startActivityForResult(intent, REQ_WALLPAPER)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Pemilih foto tidak tersedia di HP ini", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Dipakai untuk pemilih foto")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != REQ_WALLPAPER || resultCode != RESULT_OK || uri == null) return
+        Toast.makeText(this, "Memasang wallpaper…", Toast.LENGTH_SHORT).show()
+        val app = applicationContext
+        Thread {
+            val ok = runCatching { Wallpaper.set(app, uri) }.isSuccess
+            runOnUiThread {
+                Toast.makeText(app, if (ok) "Wallpaper terpasang" else "Gambar tidak bisa dipakai", Toast.LENGTH_SHORT).show()
+            }
+        }.start()
     }
 
     private fun openSafely(intent: Intent) {
