@@ -8,7 +8,9 @@ import android.graphics.Color
 import android.widget.ImageView
 import android.text.TextUtils
 import android.provider.AlarmClock
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Outline
+import android.graphics.drawable.Drawable
+import android.nfc.NfcManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
@@ -19,22 +21,30 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.Settings
-import android.util.TypedValue
 import android.view.Gravity
-import android.view.MotionEvent
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 
 /**
- * Isi panel: pusat kontrol (control = true) atau notifikasi. Geser ke atas atau ketuk area kosong
- * untuk menutup. Pemanggil memanggil start() saat tampil dan stop() saat ditutup.
+ * Pusat kontrol bergaya iOS. Tiap modul kaca cair yang mengambil gambar dari potret layar yang diburamkan.
+ * Tahan kartu konektivitas untuk membentangkannya.
  */
-class ControlPanel(private val ctx: Context, private val control: Boolean, private val onClose: () -> Unit) {
+class ControlPanel(
+    private val ctx: Context,
+    /** Null kalau potret layar gagal; modul memakai warna rata. */
+    private val glass: GlassSource?,
+    private val onPower: () -> Unit,
+    private val onClose: () -> Unit
+) : PanelContent {
 
     private val cameraManager = ctx.getSystemService(CameraManager::class.java)
     private val audio = ctx.getSystemService(AudioManager::class.java)
@@ -48,7 +58,10 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
 
     private var torchOn = false
     private var torchButton: ImageView? = null
-    private val notifList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    private val rows = ArrayList<View>()
+    private lateinit var column: LinearLayout
+    private var expanded: View? = null
+    override val busy get() = expanded != null
 
     /** Satu kolom grid: empat kolom dengan tiga celah di dalam tepi 24dp. */
     private val gap = ctx.dp(16)
@@ -64,93 +77,62 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
         }
     }
 
-    val root: View = if (control) buildControls() else buildNotifications()
+    override val root: FrameLayout by lazy { FrameLayout(ctx).apply { addView(buildControls()) } }
 
-    fun start() {
-        if (control) {
-            if (flashId != null) cameraManager.registerTorchCallback(ctx.mainExecutor, torchCallback)
-        } else {
-            NotifService.onChanged = { fillNotifications(notifList, onClose) }
-            fillNotifications(notifList, onClose)
-        }
+    override fun start() {
+        if (flashId != null) cameraManager.registerTorchCallback(ctx.mainExecutor, torchCallback)
+        controller?.registerCallback(mediaCallback)
     }
 
-    fun stop() {
-        if (control) {
-            if (flashId != null) cameraManager.unregisterTorchCallback(torchCallback)
-        } else {
-            NotifService.onChanged = null
-        }
+    override fun stop() {
+        if (flashId != null) cameraManager.unregisterTorchCallback(torchCallback)
+        controller?.unregisterCallback(mediaCallback)
     }
 
-    /** Kolom panel: geser ke atas atau ketuk area kosong menutup. */
-    private fun column() = object : LinearLayout(ctx) {
-        private var downY = 0f
-        override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) downY = e.rawY
-            if (e.actionMasked == MotionEvent.ACTION_UP) onClose()
-            return true
+    /** Baris modul mekar beruntun dari atas; ditarik lewat batas, jaraknya meregang. */
+    override fun step(t: Float) {
+        val s = mix(0.82f, 1f, t.coerceIn(0f, 1f))
+        rows.forEachIndexed { i, row ->
+            row.translationY = (t - 1f) * ctx.dp(48 + i * 26)
+            row.scaleX = s
+            row.scaleY = s
+            row.alpha = part(t, 0.1f + i * 0.05f, 0.7f + i * 0.05f)
         }
-
-        override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) downY = e.rawY
-            // Geseran ke atas yang dimulai di bagian bawah layar menutup panel.
-            return e.actionMasked == MotionEvent.ACTION_MOVE &&
-                downY > height * 0.85f && downY - e.rawY > ctx.dp(40)
-        }
-    }.apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(ctx.dp(20), ctx.dp(56), ctx.dp(20), ctx.dp(32))
-    }
-
-    private fun buildNotifications(): View {
-        val column = column()
-        column.addView(TextClock(ctx).apply {
-            format24Hour = "EEEE, d MMMM"
-            format12Hour = "EEEE, d MMMM"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 20f
-            typeface = Tokens.semibold(ctx)
-        })
-        column.addView(TextClock(ctx).apply {
-            format24Hour = "HH:mm"
-            format12Hour = "h:mm"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 104f)
-            typeface = Tokens.semibold(ctx)
-            includeFontPadding = false
-            setPadding(0, 0, 0, ctx.dp(20))
-        })
-        val scroll = ScrollView(ctx).apply { addView(notifList) }
-        column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        column.addView(TextView(ctx).apply {
-            text = "Geser ke atas untuk menutup"
-            gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
-            textSize = 12f
-            setPadding(0, ctx.dp(16), 0, 0)
-            setOnClickListener { onClose() }
-        })
-        return column
     }
 
     private fun buildControls(): View {
-        val column = column()
-        column.setPadding(ctx.dp(37), ctx.dp(132), ctx.dp(37), ctx.dp(32))
+        column = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(ctx.dp(37), 0, ctx.dp(37), 0)
+        }
+        column.addView(StatusBar(ctx), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.statusBarHeight()).apply {
+            marginStart = -ctx.dp(37)
+            marginEnd = -ctx.dp(37)
+        })
+        val top = LinearLayout(ctx).apply { clipChildren = false }
+        val small = { LinearLayout.LayoutParams(ctx.dp(34), ctx.dp(34)) }
+        top.addView(corner(R.drawable.ic_cc_plus, "Atur pusat kontrol") { open(Intent(ctx, SettingsActivity::class.java)) }, small())
+        top.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+        top.addView(corner(R.drawable.ic_cc_power, "Daya") { onPower() }, small())
+        // Baris pertama modul mulai di 132dp seperti di kit.
+        column.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(34)).apply {
+            topMargin = maxOf(ctx.dp(8), ctx.dp(132) - ctx.statusBarHeight() - ctx.dp(34 + 26))
+            bottomMargin = ctx.dp(26)
+        })
         column.addView(line(connectivity(), media()))
 
         val rotate = round(R.drawable.ic_cc_rotate, "Kunci rotasi") { toggleRotation(it) }
         paint(rotate, Settings.System.getInt(ctx.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 0, Color.WHITE, RED)
         val torch = round(R.drawable.ic_cc_torch, "Senter") { toggleTorch() }
         torchButton = torch
-        val left = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val left = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
         left.addView(line(rotate to unit, torch to unit))
         left.addView(focus(), LinearLayout.LayoutParams(double, unit).apply { topMargin = gap })
 
         val brightness = VerticalSlider(
-            ctx, R.drawable.ic_cc_sun, Tokens.ORANGE, 255,
+            ctx, R.drawable.ic_cc_sun, Tokens.YELLOW, 255,
             Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
         ) { value ->
             if (canWrite()) {
@@ -166,7 +148,8 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
             audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
             audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         ) { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }
-        val right = LinearLayout(ctx)
+        for (slider in listOf(brightness, volume)) slider.background = module(slider, unit * 0.49f)
+        val right = LinearLayout(ctx).apply { clipChildren = false }
         right.addView(brightness, LinearLayout.LayoutParams(unit, double))
         right.addView(volume, LinearLayout.LayoutParams(unit, double).apply { marginStart = gap })
         column.addView(line(left to double, right to double), below())
@@ -178,77 +161,210 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
             } to unit,
             round(R.drawable.ic_cc_camera, "Kamera") { open(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) } to unit
         ), below())
+        for (i in 1 until column.childCount) rows += column.getChildAt(i)
         return column
     }
 
-    /** Kartu 2x2: mode pesawat, data, Wi-Fi, Bluetooth. Ketukan membuka layar sistemnya. */
-    private fun connectivity(): Pair<View, Int> {
+    /** Tombol kecil di pojok atas, tanpa warna aktif. */
+    private fun corner(icon: Int, name: String, onClick: () -> Unit) = ImageView(ctx).apply {
+        setImageResource(icon)
+        contentDescription = name
+        setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
+        background = module(this, ctx.dp(17).toFloat())
+        setOnClickListener { onClick() }
+        pressable(1.15f)
+    }
+
+    private fun module(view: View, radius: Float): Drawable =
+        if (glass == null) panelCard(ctx, (radius / ctx.dp(1)).toInt(), Tokens.GLASS_MEDIUM)
+        else GlassDrawable(view, radius, 0.13f) { glass }
+
+    private class Toggle(val icon: Int, val name: String, val on: Boolean, val color: Int, val intent: Intent)
+
+    private val toggles: List<Toggle> by lazy {
         fun on(key: String) = runCatching { Settings.Global.getInt(ctx.contentResolver, key, 0) != 0 }.getOrDefault(false)
-        val size = (double - ctx.dp(42)) / 2
-        fun button(icon: Int, name: String, key: String, color: Int, intent: Intent) =
-            round(icon, name) { open(intent) }.also { paint(it, on(key), color, Color.WHITE) }
-        fun pair(a: View, b: View) = LinearLayout(ctx).apply {
-            addView(a, LinearLayout.LayoutParams(size, size))
-            addView(b, LinearLayout.LayoutParams(size, size).apply { marginStart = ctx.dp(14) })
-        }
-        val card = card().apply { setPadding(ctx.dp(14), ctx.dp(14), ctx.dp(14), ctx.dp(14)) }
-        card.addView(pair(
-            button(R.drawable.ic_cc_airplane, "Mode pesawat", Settings.Global.AIRPLANE_MODE_ON, ORANGE,
+        listOf(
+            Toggle(R.drawable.ic_cc_airplane, "Mode Pesawat", on(Settings.Global.AIRPLANE_MODE_ON), ORANGE,
                 Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)),
-            button(R.drawable.ic_cc_data, "Data seluler", "mobile_data", GREEN,
-                Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
-        ))
-        card.addView(pair(
-            button(R.drawable.ic_cc_wifi, "Wi-Fi", Settings.Global.WIFI_ON, BLUE, Intent(Settings.Panel.ACTION_WIFI)),
-            button(R.drawable.ic_cc_bluetooth, "Bluetooth", Settings.Global.BLUETOOTH_ON, BLUE,
-                Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-        ), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .apply { topMargin = ctx.dp(14) })
+            Toggle(R.drawable.ic_cc_data, "Data Seluler", on("mobile_data"), GREEN,
+                Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)),
+            Toggle(R.drawable.ic_cc_wifi, "Wi-Fi", on(Settings.Global.WIFI_ON), BLUE, Intent(Settings.Panel.ACTION_WIFI)),
+            Toggle(R.drawable.ic_cc_bluetooth, "Bluetooth", on(Settings.Global.BLUETOOTH_ON), BLUE,
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS)),
+            Toggle(R.drawable.ic_cc_nfc, "NFC", ctx.getSystemService(NfcManager::class.java)?.defaultAdapter?.isEnabled == true, BLUE,
+                Intent(Settings.Panel.ACTION_NFC)),
+            Toggle(R.drawable.ic_cc_hotspot, "Hotspot", false, GREEN, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        )
+    }
+
+    private fun toggleButton(t: Toggle) = round(t.icon, t.name) { open(t.intent) }.also { paint(it, t.on, t.color, Color.WHITE, inCard = true) }
+
+    /** Kartu 2x2: mode pesawat, data, Wi-Fi, Bluetooth. Ketukan membuka layar sistemnya, ditahan membentang. */
+    private fun connectivity(): Pair<View, Int> {
+        val size = (double - ctx.dp(42)) / 2
+        val card = card().apply { setPadding(ctx.dp(14), ctx.dp(14), ctx.dp(14), ctx.dp(14)) }
+        val expand = View.OnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            expand(card, connectivityLarge())
+            true
+        }
+        card.setOnLongClickListener(expand)
+        toggles.take(4).chunked(2).forEachIndexed { i, pair ->
+            val row = LinearLayout(ctx).apply { clipChildren = false }
+            pair.forEachIndexed { j, toggle ->
+                row.addView(toggleButton(toggle).apply { setOnLongClickListener(expand) },
+                    LinearLayout.LayoutParams(size, size).apply { marginStart = if (j == 0) 0 else ctx.dp(14) })
+            }
+            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = if (i == 0) 0 else ctx.dp(14) })
+        }
         return card to double
     }
 
-    /** Kartu musik 2x2. Sesi media butuh akses notifikasi; tanpa itu tertulis "Tidak diputar". */
-    private fun media(): Pair<View, Int> {
-        val controller: MediaController? = runCatching {
-            ctx.getSystemService(MediaSessionManager::class.java)
-                .getActiveSessions(ComponentName(ctx, NotifService::class.java))
-                .firstOrNull()
-        }.getOrNull()
-        val data = controller?.metadata
-        fun text(value: String, size: Float, color: Int) = TextView(ctx).apply {
+    /** Versi bentang: enam sakelar dengan nama dan keadaannya. */
+    private fun connectivityLarge(): LinearLayout {
+        val large = card(38).apply { setPadding(ctx.dp(16), ctx.dp(26), ctx.dp(16), ctx.dp(26)) }
+        fun label(value: String, size: Float, color: Int) = TextView(ctx).apply {
             text = value
             gravity = Gravity.CENTER
             textSize = size
             setTextColor(color)
             maxLines = 1
+        }
+        toggles.chunked(2).forEachIndexed { i, pair ->
+            val row = LinearLayout(ctx)
+            for (toggle in pair) {
+                val cell = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+                cell.addView(toggleButton(toggle), LinearLayout.LayoutParams(ctx.dp(62), ctx.dp(62)).apply { bottomMargin = ctx.dp(8) })
+                cell.addView(label(toggle.name, 14f, Color.WHITE))
+                // Hotspot tidak bisa dibaca aplikasi biasa, jadi keadaannya tidak ditulis.
+                if (toggle.name != "Hotspot") cell.addView(label(if (toggle.on) "Nyala" else "Mati", 13f, Color.argb(160, 255, 255, 255)))
+                row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            large.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = if (i == 0) 0 else ctx.dp(24) })
+        }
+        return large
+    }
+
+    /** Membentangkan satu modul dari tempatnya ke tengah layar; modul lain memudar ke belakang. */
+    private fun expand(from: View, large: View) {
+        if (expanded != null) return
+        val shade = FrameLayout(ctx)
+        shade.addView(large, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        ).apply { setMargins(ctx.dp(48), 0, ctx.dp(48), 0) })
+        root.addView(shade)
+        expanded = shade
+        val a = IntArray(2)
+        val b = IntArray(2)
+        val spring = SpringAnimation(FloatValueHolder(0f)).apply {
+            minimumVisibleChange = 0.002f
+            spring = SpringForce(1f).setStiffness(320f).setDampingRatio(0.82f)
+        }
+        spring.addUpdateListener { _, t, _ ->
+            val s = mix(from.width / large.width.toFloat(), 1f, t)
+            large.scaleX = s
+            large.scaleY = s
+            large.translationX = (a[0] + from.width / 2f - b[0] - large.width / 2f) * (1f - t)
+            large.translationY = (a[1] + from.height / 2f - b[1] - large.height / 2f) * (1f - t)
+            large.alpha = part(t, 0f, 0.4f)
+            column.alpha = 1f - part(t, 0f, 0.7f)
+            column.scaleX = mix(1f, 0.92f, t)
+            column.scaleY = column.scaleX
+        }
+        spring.addEndListener { _, _, value, _ ->
+            if (value < 0.5f) {
+                root.removeView(shade)
+                expanded = null
+            }
+            GlassDrawable.invalidateTree(root)
+        }
+        large.alpha = 0f
+        shade.post {
+            from.getLocationOnScreen(a)
+            large.getLocationOnScreen(b)
+            spring.animateToFinalPosition(1f)
+        }
+        shade.setOnClickListener {
+            spring.spring.dampingRatio = 1f
+            spring.animateToFinalPosition(0f)
+        }
+    }
+
+    // ---- Musik ----
+
+    /** Sesi media butuh akses notifikasi; tanpa itu tertulis "Tidak Diputar". */
+    private val controller: MediaController? by lazy {
+        runCatching {
+            ctx.getSystemService(MediaSessionManager::class.java)
+                .getActiveSessions(ComponentName(ctx, NotifService::class.java))
+                .firstOrNull()
+        }.getOrNull()
+    }
+    private var showMedia: () -> Unit = {}
+    private val mediaCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) = showMedia()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = showMedia()
+    }
+
+    private fun media(): Pair<View, Int> {
+        fun text(size: Float, color: Int) = TextView(ctx).apply {
+            textSize = size
+            setTextColor(color)
+            maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        val card = card().apply {
-            gravity = Gravity.CENTER
-            setPadding(ctx.dp(12), ctx.dp(12), ctx.dp(12), ctx.dp(12))
-        }
-        card.addView(text(data?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Tidak diputar", 15f, Color.WHITE))
-        card.addView(text(data?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty(), 12f, Color.LTGRAY))
-
-        var playing = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
-        fun button(icon: Int, name: String, action: (ImageView) -> Unit) = ImageView(ctx).apply {
+        fun button(icon: Int, name: String, action: () -> Unit) = ImageView(ctx).apply {
             setImageResource(icon)
             contentDescription = name
-            setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(10), ctx.dp(10))
-            setOnClickListener { action(this) }
-            pressable()
+            setPadding(ctx.dp(9), ctx.dp(9), ctx.dp(9), ctx.dp(9))
+            setOnClickListener { action() }
+            pressable(0.8f)
         }
-        val buttons = LinearLayout(ctx).apply { setPadding(0, ctx.dp(18), 0, 0) }
-        val each = { LinearLayout.LayoutParams(0, ctx.dp(44), 1f) }
-        buttons.addView(button(R.drawable.ic_cc_prev, "Sebelumnya") { controller?.transportControls?.skipToPrevious() }, each())
-        buttons.addView(button(if (playing) R.drawable.ic_cc_pause else R.drawable.ic_cc_play, "Putar atau jeda") {
-            val controls = controller?.transportControls ?: return@button
-            if (playing) controls.pause() else controls.play()
-            playing = !playing
-            it.setImageResource(if (playing) R.drawable.ic_cc_pause else R.drawable.ic_cc_play)
-        }, each())
-        buttons.addView(button(R.drawable.ic_cc_next, "Berikutnya") { controller?.transportControls?.skipToNext() }, each())
-        card.addView(buttons)
+        val card = card().apply { setPadding(ctx.dp(14), ctx.dp(14), ctx.dp(14), ctx.dp(8)) }
+        val art = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) =
+                    outline.setRoundRect(0, 0, view.width, view.height, ctx.dp(9).toFloat())
+            }
+        }
+        val title = text(15f, Color.WHITE).apply { typeface = Tokens.semibold(ctx) }
+        val artist = text(13f, Color.argb(170, 255, 255, 255))
+        val controls = { controller?.transportControls }
+        val play = button(R.drawable.ic_cc_play, "Putar atau jeda") {
+            if (controller?.playbackState?.state == PlaybackState.STATE_PLAYING) controls()?.pause() else controls()?.play()
+        }
+        val buttons = LinearLayout(ctx)
+        val each = { LinearLayout.LayoutParams(0, ctx.dp(42), 1f) }
+        buttons.addView(button(R.drawable.ic_cc_prev, "Sebelumnya") { controls()?.skipToPrevious() }, each())
+        buttons.addView(play, each())
+        buttons.addView(button(R.drawable.ic_cc_next, "Berikutnya") { controls()?.skipToNext() }, each())
+
+        card.addView(art, LinearLayout.LayoutParams(ctx.dp(44), ctx.dp(44)))
+        card.addView(View(ctx), LinearLayout.LayoutParams(1, 0, 1f))
+        card.addView(title)
+        card.addView(artist)
+        card.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        showMedia = {
+            val data = controller?.metadata
+            title.text = data?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Tidak Diputar"
+            artist.text = data?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+            artist.visibility = if (artist.text.isEmpty()) View.GONE else View.VISIBLE
+            val image = data?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: data?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            art.setImageBitmap(image)
+            art.background = if (image == null) panelCard(ctx, 9, 40) else null
+            val playing = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
+            play.setImageResource(if (playing) R.drawable.ic_cc_pause else R.drawable.ic_cc_play)
+            buttons.alpha = if (controller == null) 0.4f else 1f
+        }
+        showMedia()
         return card to double
     }
 
@@ -259,18 +375,19 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
             gravity = Gravity.CENTER_VERTICAL
             setPadding(ctx.dp(12), 0, ctx.dp(12), 0)
             isClickable = true
-            pressable()
+            pressable(1.05f)
         }
         val label = TextView(ctx).apply {
-            text = "Jangan ganggu"
-            textSize = 13f
+            text = "Jangan\nGanggu"
+            textSize = 14f
+            typeface = Tokens.semibold(ctx)
             setPadding(ctx.dp(10), 0, 0, 0)
         }
         icon.setImageResource(R.drawable.ic_cc_moon)
         icon.setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(10), ctx.dp(10))
         fun show(on: Boolean) {
-            pill.background = panelCard(ctx, 40, if (on) 235 else Tokens.GLASS_MEDIUM)
-            paint(icon, on, PURPLE, Color.WHITE)
+            pill.background = if (on) panelCard(ctx, 40, 240) else module(pill, unit / 2f)
+            paint(icon, on, PURPLE, Color.WHITE, inCard = true)
             label.setTextColor(if (on) Color.BLACK else Color.WHITE)
         }
         pill.addView(icon, LinearLayout.LayoutParams(ctx.dp(44), ctx.dp(44)))
@@ -290,9 +407,10 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
         return pill
     }
 
-    private fun card() = LinearLayout(ctx).apply {
+    private fun card(radius: Int = Tokens.RADIUS_CARD) = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        background = panelCard(ctx, Tokens.RADIUS_CARD, Tokens.GLASS_MEDIUM)
+        clipChildren = false
+        background = module(this, ctx.dp(radius).toFloat())
         isClickable = true // ketukan di kartu tidak menutup panel
     }
 
@@ -304,20 +422,22 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
         setPadding(pad, pad, pad, pad)
         paint(this, false, Color.WHITE, Color.WHITE)
         setOnClickListener { onClick(this) }
-        pressable()
+        pressable(1.1f)
     }
 
-    /** Lingkaran tombol: warna latar dan ikon saat aktif, kaca saat mati. */
-    private fun paint(button: ImageView, on: Boolean, activeBack: Int, activeIcon: Int) {
-        button.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(if (on) activeBack else Color.argb(Tokens.GLASS_MEDIUM, 255, 255, 255))
+    /** Lingkaran tombol: warna latar dan ikon saat aktif, kaca saat mati (rata kalau sudah di dalam kartu kaca). */
+    private fun paint(button: ImageView, on: Boolean, activeBack: Int, activeIcon: Int, inCard: Boolean = false) {
+        button.background = when {
+            on -> circle(activeBack)
+            inCard -> circle(Color.argb(46, 255, 255, 255))
+            else -> module(button, unit / 2f)
         }
         button.setColorFilter(if (on) activeIcon else Color.WHITE)
     }
 
     private fun line(vararg cells: Pair<View, Int>) = LinearLayout(ctx).apply {
         isBaselineAligned = false
+        clipChildren = false
         cells.forEachIndexed { i, (view, width) ->
             val height = if (view is ImageView) width else ViewGroup.LayoutParams.WRAP_CONTENT
             val fixed = if (width == double && view is LinearLayout && view.isClickable) double else height

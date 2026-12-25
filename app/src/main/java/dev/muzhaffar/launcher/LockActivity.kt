@@ -2,27 +2,12 @@ package dev.muzhaffar.launcher
 
 import android.app.Activity
 import android.app.KeyguardManager
-import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.LayerDrawable
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
 import android.os.Bundle
-import android.provider.MediaStore
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.MotionEvent
-import android.widget.ImageView
-import android.widget.Space
-import android.view.ViewGroup
-import android.view.WindowInsets
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextClock
-import android.widget.TextView
-import android.widget.Toast
+import android.view.VelocityTracker
+import android.widget.FrameLayout
+import androidx.dynamicanimation.animation.DynamicAnimation
 
 /**
  * Lapisan tampilan di layar kunci: jam besar, notifikasi, senter, kamera. Bukan pengaman:
@@ -30,18 +15,12 @@ import android.widget.Toast
  */
 class LockActivity : Activity() {
 
-    private val notifList by lazy { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
-    private var torchOn = false
+    private lateinit var face: LockFace
     private var downY = 0f
+    private var dragging = false
+    private var tracker: VelocityTracker? = null
 
-    private val cameras by lazy { getSystemService(CameraManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
-
-    private val torchCallback = object : CameraManager.TorchCallback() {
-        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
-            torchOn = enabled
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,123 +29,81 @@ class LockActivity : Activity() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
 
-        val status = StatusBar(this, showTime = false)
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = LayerDrawable(
-                arrayOf(
-                    BitmapDrawable(resources, Wallpaper.sharp(this@LockActivity)),
-                    ColorDrawable(Color.argb(40, 0, 0, 0))
-                )
-            )
-            setOnApplyWindowInsetsListener { v, insets ->
-                val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                val top = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
-                status.layoutParams = status.layoutParams.apply { height = top }
-                v.setPadding(dp(16), 0, dp(16), bars.bottom + dp(8))
-                insets
-            }
-        }
-
-        column.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0).apply {
-            marginStart = -dp(16)
-            marginEnd = -dp(16)
-            bottomMargin = dp(22)
-        })
-        column.addView(TextClock(this).apply {
-            format24Hour = "EEEE, d MMMM"
-            format12Hour = "EEEE, d MMMM"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            typeface = Tokens.semibold(this@LockActivity)
-        })
-        column.addView(TextClock(this).apply {
-            format24Hour = "HH:mm"
-            format12Hour = "h:mm"
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(Color.argb(235, 255, 255, 255))
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 104f)
-            typeface = Tokens.semibold(this@LockActivity)
-        })
-
-        notifList.gravity = Gravity.BOTTOM
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(notifList)
-        }
-        column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-            topMargin = dp(16)
-        })
-
-        val buttons = LinearLayout(this)
-        buttons.addView(round("Senter", R.drawable.ic_cc_torch) { toggleTorch() }, LinearLayout.LayoutParams(dp(58), dp(58)))
-        buttons.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
-        buttons.addView(round("Kamera", R.drawable.ic_cc_camera) {
-            try {
-                startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE))
-            } catch (e: Exception) {
-                Toast.makeText(this, "Kamera tidak bisa dibuka", Toast.LENGTH_SHORT).show()
-            }
-        }, LinearLayout.LayoutParams(dp(58), dp(58)))
-        column.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            setMargins(dp(30), dp(12), dp(30), dp(20))
-        })
-        setContentView(column)
+        // Kalau HP punya PIN/pola, isi notifikasi tidak ditampilkan di layar kunci.
+        face = LockFace(this, showTime = false, showText = !keyguard.isDeviceSecure, camera = LockFace.CAMERA_LOCKED) { unlock() }
+        face.background = LockFace.backdrop(this)
+        setContentView(FrameLayout(this).apply { addView(face) })
         hideStatusBar()
     }
 
     override fun onStart() {
         super.onStart()
-        cameras.registerTorchCallback(mainExecutor, torchCallback)
-        NotifService.onChanged = { refresh() }
-        refresh()
+        face.start()
     }
 
     override fun onStop() {
-        cameras.unregisterTorchCallback(torchCallback)
-        NotifService.onChanged = null
+        face.stop()
         super.onStop()
     }
 
-    /** Kalau HP punya PIN/pola, isi notifikasi tidak ditampilkan di layar kunci. */
-    private fun refresh() = fillNotifications(notifList, { unlock() }, showText = !keyguard.isDeviceSecure)
-
+    /** Layar kunci ikut naik bersama jari, lalu terlempar ke atas atau jatuh kembali. */
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) downY = e.rawY
-        if (e.actionMasked == MotionEvent.ACTION_UP && downY - e.rawY > dp(120)) unlock()
-        return super.dispatchTouchEvent(e)
+        val height = resources.displayMetrics.heightPixels
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downY = e.rawY
+                dragging = false
+                tracker = VelocityTracker.obtain()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                // Dari bagian bawah saja, supaya daftar notifikasi tetap bisa digulung.
+                if (!dragging && downY > height * 0.7f && downY - e.rawY > dp(16)) {
+                    dragging = true
+                    val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                }
+                if (dragging) face.translationY = (e.rawY - downY).coerceAtMost(0f)
+            }
+        }
+        tracker?.addMovement(e)
+        if (!dragging) return super.dispatchTouchEvent(e)
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+            val velocity = tracker?.run { computeCurrentVelocity(1000); yVelocity } ?: 0f
+            tracker?.recycle()
+            tracker = null
+            val up = velocity < -800 || (velocity < 400 && face.translationY < -height * 0.25f)
+            if (up && !keyguard.isDeviceSecure) {
+                face.springTo(DynamicAnimation.TRANSLATION_Y, -height.toFloat(), 260f, 1f)
+                face.postDelayed({ unlock() }, 140)
+            } else {
+                face.springTo(DynamicAnimation.TRANSLATION_Y, 0f, 300f, 0.85f)
+                if (up) unlock()
+            }
+        }
+        return true
     }
 
     private fun unlock() {
         if (!keyguard.isKeyguardLocked) {
-            finish()
+            leave()
             return
         }
         keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() = finish()
+            override fun onDismissSucceeded() = leave()
+            override fun onDismissCancelled() = settleBack()
+            override fun onDismissError() = settleBack()
         })
+    }
+
+    private fun settleBack() = face.springTo(DynamicAnimation.TRANSLATION_Y, 0f, 300f, 0.85f)
+
+    private fun leave() {
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(R.anim.hold, R.anim.fade_out)
     }
 
     @Deprecated("Back tidak menutup layar kunci")
     override fun onBackPressed() {}
-
-    private fun toggleTorch() {
-        runCatching {
-            val id = cameras.cameraIdList.first {
-                cameras.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            }
-            cameras.setTorchMode(id, !torchOn)
-        }.onFailure { Toast.makeText(this, "Senter tidak bisa dinyalakan", Toast.LENGTH_SHORT).show() }
-    }
-
-    private fun round(label: String, icon: Int, onClick: () -> Unit) = ImageView(this).apply {
-        setImageResource(icon)
-        contentDescription = label
-        setPadding(dp(17), dp(17), dp(17), dp(17))
-        background = panelCard(this@LockActivity, 29, Tokens.GLASS_MEDIUM)
-        setOnClickListener { onClick() }
-        pressable()
-    }
 }

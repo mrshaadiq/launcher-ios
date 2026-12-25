@@ -1,0 +1,154 @@
+package dev.muzhaffar.launcher
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.provider.MediaStore
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Space
+import android.widget.TextClock
+import android.widget.Toast
+
+/**
+ * Wajah layar kunci: tanggal, jam besar, notifikasi, senter, kamera. Di iOS pusat notifikasi adalah
+ * layar yang sama, jadi dipakai berdua oleh LockActivity dan panel notifikasi.
+ */
+@SuppressLint("ViewConstructor")
+class LockFace(
+    context: Context,
+    showTime: Boolean,
+    private val showText: Boolean,
+    private val camera: Intent,
+    private val onOpen: () -> Unit
+) : LinearLayout(context), PanelContent {
+
+    override val root: View get() = this
+    private val status = StatusBar(context, showTime)
+    private val notifications = NotificationStack(context, this, showText, onOpen)
+    private val cameras = context.getSystemService(CameraManager::class.java)
+    private var torchOn = false
+    private lateinit var torch: ImageView
+
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            torchOn = enabled
+            torch.background = if (enabled) circle(Color.WHITE) else glass(torch)
+            torch.setColorFilter(if (enabled) Color.BLACK else Color.WHITE)
+        }
+    }
+
+    init {
+        orientation = VERTICAL
+        setPadding(context.dp(12), 0, context.dp(12), context.dp(28))
+        addView(status, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.statusBarHeight()).apply {
+            marginStart = -context.dp(12)
+            marginEnd = -context.dp(12)
+            bottomMargin = context.dp(22)
+        })
+        addView(clock("EEEE, d MMMM", "EEEE, d MMMM", TypedValue.COMPLEX_UNIT_SP, 21f))
+        addView(clock("HH:mm", "h:mm", TypedValue.COMPLEX_UNIT_DIP, 104f))
+
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+            clipToPadding = false
+            addView(notifications)
+        }
+        addView(scroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = context.dp(12) })
+
+        torch = round("Senter", R.drawable.ic_cc_torch) { toggleTorch() }
+        val buttons = LinearLayout(context)
+        buttons.addView(torch, LayoutParams(context.dp(54), context.dp(54)))
+        buttons.addView(Space(context), LayoutParams(0, 1, 1f))
+        buttons.addView(round("Kamera", R.drawable.ic_cc_camera) {
+            try {
+                context.startActivity(Intent(camera).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                if (showTime) onOpen()
+            } catch (e: Exception) {
+                toast("Kamera tidak bisa dibuka")
+            }
+        }, LayoutParams(context.dp(54), context.dp(54)))
+        addView(buttons, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(context.dp(36), context.dp(12), context.dp(36), context.dp(22))
+        })
+    }
+
+    override fun start() {
+        cameras.registerTorchCallback(context.mainExecutor, torchCallback)
+        NotifService.onChanged = { notifications.refresh() }
+        notifications.refresh()
+    }
+
+    override fun stop() {
+        cameras.unregisterTorchCallback(torchCallback)
+        NotifService.onChanged = null
+    }
+
+    private fun clock(h24: String, h12: String, unit: Int, size: Float) = TextClock(context).apply {
+        format24Hour = h24
+        format12Hour = h12
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        setTextColor(Color.argb(240, 255, 255, 255))
+        setTextSize(unit, size)
+        typeface = Tokens.semibold(context)
+    }
+
+    private fun glass(view: View) = GlassDrawable(view, context.dp(27).toFloat(), 0.14f, anchor = this)
+
+    private fun round(label: String, icon: Int, onClick: () -> Unit) = ImageView(context).apply {
+        setImageResource(icon)
+        contentDescription = label
+        setPadding(dp15, dp15, dp15, dp15)
+        background = glass(this)
+        setOnClickListener { onClick() }
+        pressable(1.15f)
+    }
+
+    private val dp15 get() = context.dp(15)
+
+    private fun toggleTorch() {
+        runCatching {
+            val id = cameras.cameraIdList.first {
+                cameras.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+            cameras.setTorchMode(id, !torchOn)
+        }.onFailure { toast("Senter tidak bisa dinyalakan") }
+    }
+
+    private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+    companion object {
+        val CAMERA get() = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+        val CAMERA_LOCKED get() = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE)
+
+        fun backdrop(context: Context): Drawable = LayerDrawable(
+            arrayOf(BitmapDrawable(context.resources, Wallpaper.sharp(context)), ColorDrawable(Color.argb(40, 0, 0, 0)))
+        )
+    }
+}
+
+/** Lingkaran polos, untuk tombol yang sedang aktif. */
+fun circle(color: Int) = android.graphics.drawable.GradientDrawable().apply {
+    shape = android.graphics.drawable.GradientDrawable.OVAL
+    setColor(color)
+}
+
+fun Context.statusBarHeight(): Int {
+    val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+    return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+}

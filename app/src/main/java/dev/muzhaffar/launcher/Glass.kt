@@ -28,6 +28,8 @@ class GlassDrawable(
     private val host: View,
     private val radius: Float,
     private val tint: Float = Prefs.glassTint(host.context) / 100f,
+    /** View yang membawa gambar latarnya sendiri dan bisa bergeser (lembar notifikasi). Null = latar diam di layar. */
+    private val anchor: View? = null,
     private val source: () -> GlassSource = { Wallpaper.glass(host.context) }
 ) : Drawable() {
 
@@ -58,8 +60,13 @@ class GlassDrawable(
         val s = shader ?: return
         val r = radius.coerceAtMost(minOf(rect.width(), rect.height()) / 2f)
         host.getLocationOnScreen(loc)
-        val x = loc[0].toFloat()
-        val y = loc[1].toFloat()
+        var x = loc[0].toFloat()
+        var y = loc[1].toFloat()
+        if (anchor != null) {
+            anchor.getLocationOnScreen(loc)
+            x -= loc[0]
+            y -= loc[1]
+        }
 
         if (Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated) {
             matrix.setScale(src.scale, src.scale)

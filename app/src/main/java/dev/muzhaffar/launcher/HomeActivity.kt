@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.view.DragEvent
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -50,6 +51,8 @@ class HomeActivity : Activity() {
     private var downX = 0f
     private var downY = 0f
     private var swipeDone = false
+    private var pulling = false
+    private var tracker: VelocityTracker? = null
 
     private lateinit var content: LinearLayout
     private var launch: LaunchOverlay? = null
@@ -222,11 +225,14 @@ class HomeActivity : Activity() {
                 downX = e.rawX
                 downY = e.rawY
                 swipeDone = false
+                pulling = false
+                tracker?.recycle()
+                tracker = VelocityTracker.obtain()
             }
             MotionEvent.ACTION_MOVE -> {
                 val dy = e.rawY - downY
                 val onIcons = folder == null && !editing && !dragging && pager.currentItem < model.pages.size
-                if (!swipeDone && onIcons && dy > dp(90) && dy > abs(e.rawX - downX) * 2 && downY < dockRow.top) {
+                if (!swipeDone && onIcons && dy > dp(if (fromTop()) 24 else 90) && dy > abs(e.rawX - downX) * 2 && downY < dockRow.top) {
                     swipeDone = true
                     // Batalkan sentuhan di ikon supaya tidak ikut terbuka.
                     val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
@@ -234,16 +240,28 @@ class HomeActivity : Activity() {
                     cancel.recycle()
                     // Seperti iOS: dari bagian atas membuka panel (kanan = pusat kontrol), selain itu pencarian.
                     val screen = resources.displayMetrics
-                    val fromTop = downY < screen.heightPixels * 0.22f
-                    if (!fromTop || !PanelService.open(control = downX > screen.widthPixels / 2)) {
+                    pulling = fromTop() && PanelService.open(control = downX > screen.widthPixels / 2)
+                    if (!pulling) {
                         startActivity(Intent(this, AllAppsActivity::class.java))
                     }
                     return true
                 }
             }
         }
+        tracker?.addMovement(e)
+        if (pulling) {
+            if (e.actionMasked == MotionEvent.ACTION_MOVE) PanelService.pull(e.rawY - downY)
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                pulling = false
+                val cancelled = e.actionMasked == MotionEvent.ACTION_CANCEL
+                PanelService.release(if (cancelled) 1000f else tracker?.run { computeCurrentVelocity(1000); yVelocity } ?: 0f)
+            }
+        }
         return if (swipeDone) true else super.dispatchTouchEvent(e)
     }
+
+    /** Geseran yang dimulai di bagian atas layar menarik panel, bukan pencarian. */
+    private fun fromTop() = downY < resources.displayMetrics.heightPixels * 0.22f
 
     private fun refresh() {
         drawnState = ""

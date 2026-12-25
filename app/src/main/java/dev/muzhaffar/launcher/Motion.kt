@@ -25,11 +25,11 @@ fun View.springTo(
     anim.animateToFinalPosition(target)
 }
 
-/** Mengecil saat ditekan, membal saat dilepas. Tidak menelan sentuhan. */
-fun View.pressable() {
+/** Mengecil (atau membesar, untuk tombol kaca) saat ditekan, membal saat dilepas. Tidak menelan sentuhan. */
+fun View.pressable(pressed: Float = 0.9f) {
     setOnTouchListener { v, e ->
         val scale = when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> 0.9f
+            MotionEvent.ACTION_DOWN -> pressed
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 1f
             else -> null
         }

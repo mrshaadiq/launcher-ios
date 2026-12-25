@@ -56,6 +56,15 @@ class NotifService : NotificationListenerService() {
             onChanged?.invoke()
         }
 
+        /** Menghapus banyak sekaligus, daftar cukup digambar ulang sekali. */
+        fun dismissAll(keys: List<String>) {
+            keys.forEach {
+                instance?.cancelNotification(it)
+                active.remove(it)
+            }
+            changed()
+        }
+
         /** Membatalkan satu notifikasi dari daftar dan dari status bar. */
         fun dismiss(key: String) {
             instance?.cancelNotification(key)

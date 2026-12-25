@@ -1,141 +1,327 @@
 package dev.muzhaffar.launcher
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
-import android.text.format.DateUtils
-import android.view.Gravity
-import android.widget.ImageView
 import android.service.notification.StatusBarNotification
+import android.text.TextUtils
+import android.text.format.DateFormat
+import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.dynamicanimation.animation.DynamicAnimation
+import java.util.Date
 import kotlin.math.abs
 
-/** Kartu translusen dengan tepi terang, dipakai di atas latar buram (panel dan kunci layar). */
+/** Kartu translusen dengan tepi terang, untuk latar yang tidak punya sumber kaca. */
 fun panelCard(context: Context, radiusDp: Int, alpha: Int = 46): GradientDrawable = GradientDrawable().apply {
     setColor(Color.argb(alpha, 255, 255, 255))
     cornerRadius = context.dp(radiusDp).toFloat()
     setStroke(context.dp(1), Color.argb(50, 255, 255, 255))
 }
 
-/** Daftar notifikasi dikelompokkan per aplikasi. Ketuk membuka, geser ke samping menghapus. */
-fun fillNotifications(list: LinearLayout, onOpen: () -> Unit, showText: Boolean = true) {
-    val ctx = list.context
-    list.removeAllViews()
-    val groups = NotifService.active.values.toList().asReversed().groupBy { it.packageName }
-    if (groups.isEmpty()) {
-        list.addView(TextView(ctx).apply {
-            text = "Tidak ada notifikasi"
-            setTextColor(Color.LTGRAY)
-            setPadding(ctx.dp(4), ctx.dp(8), 0, ctx.dp(8))
-        })
-        return
-    }
-    for ((pkg, items) in groups) {
-        for (sbn in items) {
-            list.addView(
-                notificationCard(ctx, pkg, sbn, onOpen, showText),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = ctx.dp(8)
-                }
-            )
-        }
+/** Waktu notifikasi seperti iOS: "sekarang", "5 mnt lalu", "3 jam lalu", lalu jam atau tanggal (clock). */
+fun notificationAge(now: Long, posted: Long, clock: (Long) -> String): String {
+    val minutes = (now - posted) / 60_000
+    return when {
+        minutes < 1 -> "sekarang"
+        minutes < 60 -> "$minutes mnt lalu"
+        minutes < 4 * 60 -> "${minutes / 60} jam lalu"
+        else -> clock(posted)
     }
 }
 
-private fun notificationCard(ctx: Context, pkg: String, sbn: StatusBarNotification, onOpen: () -> Unit, showText: Boolean): View {
-    val extras = sbn.notification.extras
-    val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-    val body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-    val pm = ctx.packageManager
-    val app = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+/**
+ * Notifikasi bertumpuk per aplikasi. Ketuk tumpukan untuk membentangkan, ketuk kartu untuk membuka,
+ * geser ke kiri untuk menghapus.
+ */
+@SuppressLint("ViewConstructor")
+class NotificationStack(
+    context: Context,
+    /** Latar wallpaper tempat kaca mengambil gambarnya. */
+    private val anchor: View,
+    private val showText: Boolean,
+    private val onOpen: () -> Unit
+) : LinearLayout(context) {
 
-    fun line(value: String, size: Float, color: Int = Color.WHITE) = TextView(ctx).apply {
+    private val expanded = HashSet<String>()
+    private val seen = HashSet<String>()
+    private var confirmClear = false
+
+    init {
+        orientation = VERTICAL
+        gravity = Gravity.BOTTOM
+        clipChildren = false
+    }
+
+    fun refresh() {
+        removeAllViews()
+        val groups = NotifService.active.values.toList().asReversed().groupBy { it.packageName }
+        expanded.retainAll(groups.filterValues { it.size > 1 }.keys)
+        if (groups.isEmpty()) {
+            confirmClear = false
+            addView(text("Tidak Ada Notifikasi", 15f, Color.argb(170, 255, 255, 255)).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, context.dp(24))
+            }, below(0))
+            return
+        }
+        addView(title(), below(4))
+        var order = 0
+        for ((pkg, items) in groups) {
+            if (items.size > 1 && pkg in expanded) {
+                addView(groupHeader(pkg), below(2))
+                for (item in items) add(card(pkg, item), item.key, order++)
+            } else {
+                add(if (items.size > 1) stack(pkg, items) else card(pkg, items[0]), items[0].key, order++)
+            }
+        }
+        seen.clear()
+        seen += NotifService.active.keys
+    }
+
+    /** Kartu baru masuk dengan membesar dan naik, beruntun dari atas. Kartu lama diam saja. */
+    private fun add(view: View, key: String, order: Int) {
+        addView(view, below(8))
+        if (key in seen) return
+        view.alpha = 0f
+        view.scaleX = 0.9f
+        view.scaleY = 0.9f
+        view.translationY = context.dp(40).toFloat()
+        view.postDelayed({
+            view.animate().alpha(1f).setDuration(180)
+            view.springTo(DynamicAnimation.SCALE_X, 1f, 320f, 0.8f)
+            view.springTo(DynamicAnimation.SCALE_Y, 1f, 320f, 0.8f)
+            view.springTo(DynamicAnimation.TRANSLATION_Y, 0f, 320f, 0.8f)
+        }, order.coerceAtMost(8) * 35L)
+    }
+
+    private fun title() = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(10), 0, context.dp(4), 0)
+        addView(text("Pusat Notifikasi", 20f).apply { typeface = Tokens.semibold(context) },
+            LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // Seperti iOS: ketukan pertama berubah jadi "Hapus", ketukan kedua membersihkan semuanya.
+        addView(pill(if (confirmClear) "Hapus" else null, "Hapus semua notifikasi") {
+            if (!confirmClear) {
+                confirmClear = true
+                refresh()
+            } else {
+                confirmClear = false
+                NotifService.dismissAll(NotifService.active.keys.toList())
+            }
+        })
+    }
+
+    private fun groupHeader(pkg: String) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(10), context.dp(6), context.dp(4), 0)
+        addView(text(appName(pkg), 17f).apply { typeface = Tokens.semibold(context) },
+            LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(pill("Ringkas", "Ringkas notifikasi") {
+            expanded -= pkg
+            refresh()
+        })
+        addView(pill(null, "Hapus notifikasi ${appName(pkg)}") {
+            NotifService.dismissAll(NotifService.active.values.filter { it.packageName == pkg }.map { it.key })
+        }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(30)).apply { marginStart = context.dp(8) })
+    }
+
+    /** Tombol kaca kecil: teks, atau tanda silang kalau teksnya kosong. */
+    private fun pill(label: String?, description: String, onClick: () -> Unit): View {
+        val view: View = if (label != null) {
+            text(label, 14f).apply {
+                gravity = Gravity.CENTER
+                setPadding(context.dp(14), 0, context.dp(14), 0)
+            }
+        } else {
+            ImageView(context).apply {
+                setImageResource(R.drawable.ic_cc_close)
+                setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
+            }
+        }
+        view.contentDescription = description
+        view.background = GlassDrawable(view, context.dp(15).toFloat(), 0.2f, anchor = anchor)
+        view.layoutParams = LayoutParams(
+            if (label == null) context.dp(30) else ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(30)
+        )
+        view.setOnClickListener { onClick() }
+        view.pressable(1.12f)
+        return view
+    }
+
+    /** Kartu teratas dengan satu atau dua tepi kartu mengintip di bawahnya. */
+    private fun stack(pkg: String, items: List<StatusBarNotification>): View {
+        val frame = FrameLayout(context).apply { clipChildren = false }
+        val layers = (items.size - 1).coerceAtMost(2)
+        for (i in layers downTo 1) {
+            val edge = View(context)
+            edge.background = GlassDrawable(edge, context.dp(RADIUS).toFloat(), 0.10f, anchor = anchor)
+            edge.alpha = if (i == 1) 0.85f else 0.55f
+            frame.addView(edge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(48), Gravity.BOTTOM).apply {
+                marginStart = context.dp(12 * i)
+                marginEnd = context.dp(12 * i)
+                bottomMargin = context.dp(8 * (layers - i))
+            })
+        }
+        val more = "${items.size - 1} notifikasi lagi"
+        frame.addView(card(pkg, items[0], more) {
+            expanded += pkg
+            seen -= items.drop(1).map { it.key }.toSet()
+            refresh()
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = context.dp(8 * layers)
+        })
+        return frame
+    }
+
+    private fun card(pkg: String, sbn: StatusBarNotification, more: String? = null, onTap: (() -> Unit)? = null): View {
+        val extras = sbn.notification.extras
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val card = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(12), context.dp(12), context.dp(16), context.dp(12))
+            background = GlassDrawable(this, context.dp(RADIUS).toFloat(), 0.2f, anchor = anchor)
+        }
+        val size = context.dp(38)
+        card.addView(ImageView(context).apply {
+            setImageBitmap(AppIcons.get("notif:$pkg", size) {
+                runCatching { context.packageManager.getApplicationIcon(pkg) }.getOrNull()
+            })
+        }, LayoutParams(size, size).apply { marginEnd = context.dp(12) })
+
+        val texts = LinearLayout(context).apply { orientation = VERTICAL }
+        val head = LinearLayout(context)
+        head.addView(text(if (showText && title.isNotEmpty()) title else appName(pkg), 15f).apply {
+            typeface = Tokens.semibold(context)
+            maxLines = 1
+        }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val age = notificationAge(System.currentTimeMillis(), sbn.postTime) {
+            DateFormat.getTimeFormat(context).format(Date(it))
+        }
+        head.addView(text(age, 13f, Color.argb(170, 255, 255, 255)))
+        texts.addView(head)
+        val detail = if (showText) body else "Notifikasi"
+        if (detail.isNotEmpty()) texts.addView(text(detail, 15f).apply { maxLines = 4 })
+        if (more != null) texts.addView(text(more, 13f, Color.argb(170, 255, 255, 255)))
+        card.addView(texts, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val open = {
+            try {
+                sbn.notification.contentIntent?.send()
+                onOpen()
+            } catch (e: Exception) {
+                Toast.makeText(context, "Notifikasi tidak bisa dibuka", Toast.LENGTH_SHORT).show()
+            }
+        }
+        card.setOnClickListener { onTap?.invoke() ?: open() }
+        swipe(card) {
+            // Menggeser tumpukan menghapus semua isinya, seperti di iOS.
+            if (more == null) NotifService.dismiss(sbn.key)
+            else NotifService.dismissAll(NotifService.active.values.filter { it.packageName == pkg }.map { it.key })
+        }
+        return card
+    }
+
+    private fun appName(pkg: String) = runCatching {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
+
+    private fun text(value: String, size: Float, color: Int = Color.WHITE) = TextView(context).apply {
         text = value
         textSize = size
         setTextColor(color)
         ellipsize = TextUtils.TruncateAt.END
     }
 
-    val card = LinearLayout(ctx).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(ctx.dp(14), ctx.dp(14), ctx.dp(14), ctx.dp(14))
-        background = panelCard(ctx, 24, Tokens.GLASS_MEDIUM)
-    }
-    val size = ctx.dp(38)
-    card.addView(ImageView(ctx).apply {
-        setImageBitmap(AppIcons.get("notif:$pkg", size) { runCatching { pm.getApplicationIcon(pkg) }.getOrNull() })
-    }, LinearLayout.LayoutParams(size, size).apply { marginEnd = ctx.dp(12) })
+    private fun below(margin: Int) = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        .apply { bottomMargin = context.dp(margin) }
 
-    val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-    val head = LinearLayout(ctx)
-    head.addView(line(if (showText && title.isNotEmpty()) title else app, 15f).apply {
-        typeface = Tokens.semibold(ctx)
-        maxLines = 1
-    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    head.addView(line(DateUtils.formatDateTime(ctx, sbn.postTime, DateUtils.FORMAT_SHOW_TIME), 13f, Color.LTGRAY))
-    texts.addView(head)
-    val detail = if (showText) body else "Notifikasi"
-    if (detail.isNotEmpty()) texts.addView(line(detail, 15f).apply { maxLines = 3 })
-    card.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-    card.setOnClickListener {
-        try {
-            sbn.notification.contentIntent?.send()
-            onOpen()
-        } catch (e: Exception) {
-            Toast.makeText(ctx, "Notifikasi tidak bisa dibuka", Toast.LENGTH_SHORT).show()
-        }
+    private companion object {
+        const val RADIUS = 24
     }
-    swipeToDismiss(card) { NotifService.dismiss(sbn.key) }
-    return card
 }
 
-private fun swipeToDismiss(view: View, onDismiss: () -> Unit) {
+/** Geser ke kiri menghapus. Ke kanan terasa berat dan selalu kembali. */
+@SuppressLint("ClickableViewAccessibility")
+private fun swipe(view: View, onDismiss: () -> Unit) {
     var startX = 0f
+    var startY = 0f
     var moving = false
+    var tracker: VelocityTracker? = null
     val slop = ViewConfiguration.get(view.context).scaledTouchSlop
     view.setOnTouchListener { v, e ->
+        // Kartunya ikut bergerak, jadi kecepatan dihitung dari posisi di layar.
+        val onScreen = MotionEvent.obtain(e).apply { setLocation(e.rawX, e.rawY) }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) tracker = VelocityTracker.obtain()
+        tracker?.addMovement(onScreen)
+        onScreen.recycle()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 startX = e.rawX
+                startY = e.rawY
                 moving = false
+                v.springTo(DynamicAnimation.SCALE_X, 0.97f, 500f, 1f)
+                v.springTo(DynamicAnimation.SCALE_Y, 0.97f, 500f, 1f)
                 false
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = e.rawX - startX
-                if (!moving && abs(dx) > slop) {
+                if (!moving && abs(dx) > slop && abs(dx) > abs(e.rawY - startY)) {
                     moving = true
                     v.parent.requestDisallowInterceptTouchEvent(true)
                     v.isPressed = false
+                    v.cancelLongPress()
                 }
-                if (moving) {
-                    v.translationX = dx
-                    v.alpha = 1f - (abs(dx) / v.width).coerceAtMost(0.8f)
-                }
+                if (moving) v.translationX = if (dx < 0) dx else dx * 0.15f
                 moving
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val wasMoving = moving
+                v.springTo(DynamicAnimation.SCALE_X, 1f, 500f, 0.8f)
+                v.springTo(DynamicAnimation.SCALE_Y, 1f, 500f, 0.8f)
+                val velocity = tracker?.run { computeCurrentVelocity(1000); xVelocity } ?: 0f
+                tracker?.recycle()
+                tracker = null
                 if (moving) {
-                    if (e.actionMasked == MotionEvent.ACTION_UP && abs(v.translationX) > v.width / 3) {
-                        val to = if (v.translationX > 0) v.width.toFloat() else -v.width.toFloat()
-                        v.animate().translationX(to).alpha(0f).setDuration(150).withEndAction(onDismiss)
+                    val gone = v.translationX < -v.width * 0.4f || (velocity < -1500 && v.translationX < 0)
+                    if (e.actionMasked == MotionEvent.ACTION_UP && gone) {
+                        v.animate().translationX(-v.width * 1.15f).setDuration(180).withEndAction {
+                            // Kartu di bawahnya naik menutup celah sebelum daftar digambar ulang.
+                            collapse(v.parent as? FrameLayout ?: v, onDismiss)
+                        }
                     } else {
-                        v.animate().translationX(0f).alpha(1f).setDuration(150)
+                        v.springTo(DynamicAnimation.TRANSLATION_X, 0f, 400f, 0.8f)
                     }
                 }
-                wasMoving
+                moving
             }
             else -> false
         }
     }
     view.isClickable = true
+}
+
+private fun collapse(view: View, onEnd: () -> Unit) {
+    val from = view.height
+    android.animation.ValueAnimator.ofInt(from, 0).apply {
+        duration = 200
+        interpolator = android.view.animation.PathInterpolator(0.32f, 0.72f, 0f, 1f)
+        addUpdateListener { view.layoutParams = view.layoutParams.apply { height = it.animatedValue as Int } }
+        addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) = onEnd()
+        })
+        start()
+    }
 }

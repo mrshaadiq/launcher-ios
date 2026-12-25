@@ -17,12 +17,10 @@ import android.view.ContextThemeWrapper
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import android.widget.FrameLayout
-import androidx.dynamicanimation.animation.DynamicAnimation
-import androidx.dynamicanimation.animation.SpringForce
 
 /**
  * Menangkap geseran dari tepi atas layar dan menampilkan panel: separuh kanan = pusat kontrol,
@@ -34,22 +32,29 @@ import androidx.dynamicanimation.animation.SpringForce
 class PanelService : AccessibilityService() {
 
     companion object {
+        private const val BLUR_SCALE = 10
         private var running: PanelService? = null
 
         /** Dipakai Beranda untuk geseran dari bagian atas home. False kalau layanan mati atau panel dimatikan. */
         fun open(control: Boolean): Boolean {
             val service = running ?: return false
             if (!Prefs.panelEnabled(service)) return false
-            service.openPanel(control)
+            service.beginPull(control)
             return true
         }
+
+        /** Jari masih menarik (dy piksel sejak panel dipanggil), lalu dilepas dengan kecepatan tertentu. */
+        fun pull(dy: Float) = running?.pullTo(dy) ?: Unit
+        fun release(velocity: Float) = running?.releasePull(velocity) ?: Unit
     }
 
     private var windowManager: WindowManager? = null
     private var strip: View? = null
-    private var panel: View? = null
-    private var controls: ControlPanel? = null
+    private var frame: PanelFrame? = null
     private var opening = false
+
+    /** Jarak tarikan terakhir; null kalau jari sudah lepas. */
+    private var pull: Float? = null
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Prefs.PANEL_ENABLED) applyEnabled()
@@ -57,7 +62,7 @@ class PanelService : AccessibilityService() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            closePanel()
+            removePanel()
             if (Prefs.lockEnabled(context)) {
                 try {
                     startActivity(Intent(context, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -81,7 +86,7 @@ class PanelService : AccessibilityService() {
         if (Prefs.panelEnabled(this)) {
             if (strip == null) addStrip()
         } else {
-            closePanel()
+            removePanel()
             strip?.let { windowManager?.removeView(it) }
             strip = null
         }
@@ -92,37 +97,48 @@ class PanelService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        closePanel()
+        removePanel()
     }
 
     override fun onDestroy() {
         running = null
         Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
         runCatching { unregisterReceiver(screenReceiver) }
-        closePanel()
+        removePanel()
         strip?.let { windowManager?.removeView(it) }
         strip = null
         super.onDestroy()
     }
 
-    /** Garis tipis di tepi atas. Geseran ke bawah membuka panel. */
+    /** Garis tipis di tepi atas. Geseran ke bawah menarik panel. */
     private fun addStrip() {
         val view = View(this)
         var downY = 0f
         var opened = false
+        var tracker: VelocityTracker? = null
         view.setOnTouchListener { _, e ->
+            val moved = e.rawY - downY
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downY = e.rawY
                     opened = false
+                    tracker = VelocityTracker.obtain()
                 }
-                // Sistem sering mengambil gestur ini lebih dulu dan mengirim CANCEL, jadi ambangnya dibuat rendah.
                 MotionEvent.ACTION_MOVE, MotionEvent.ACTION_CANCEL -> {
-                    if (!opened && e.rawY - downY > dp(16)) {
+                    if (!opened && moved > dp(16)) {
                         opened = true
-                        openPanel(control = e.rawX > resources.displayMetrics.widthPixels / 2)
+                        beginPull(control = e.rawX > resources.displayMetrics.widthPixels / 2)
                     }
+                    if (opened) pullTo(moved)
                 }
+            }
+            tracker?.addMovement(e)
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                val velocity = tracker?.run { computeCurrentVelocity(1000); yVelocity } ?: 0f
+                tracker?.recycle()
+                tracker = null
+                // Sistem sering mengambil gestur ini dan mengirim CANCEL; panel tetap dilanjutkan terbuka.
+                if (opened) releasePull(if (e.actionMasked == MotionEvent.ACTION_CANCEL) 1000f else velocity)
             }
             true
         }
@@ -136,77 +152,91 @@ class PanelService : AccessibilityService() {
         ).apply {
             gravity = Gravity.TOP
             // Status bar sistem menangkap sentuhan di atasnya lebih dulu, jadi garis ini ditaruh tepat di bawahnya.
-            y = statusBarHeight()
+            y = this@PanelService.statusBarHeight()
         }
 
         windowManager?.addView(view, lp)
         strip = view
     }
 
-    private fun statusBarHeight(): Int {
-        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
-    }
-
-    /** Potret layar sekali, blur, lalu tampilkan panel. Kalau gagal, pakai warna semi transparan. */
-    private fun openPanel(control: Boolean) {
-        if (panel != null || opening) return
+    private fun beginPull(control: Boolean) {
+        if (frame != null || opening) return
+        pull = 0f
+        val themed = ContextThemeWrapper(this, R.style.Theme_Beranda)
+        if (!control) {
+            val face = LockFace(themed, showTime = true, showText = true, camera = LockFace.CAMERA) { closePanel() }
+            show(face, LockFace.backdrop(this), sheet = true)
+            return
+        }
+        // Potret layar sekali, buramkan, lalu tampilkan. Kalau gagal, pakai warna semi transparan.
         opening = true
         takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(screenshot: ScreenshotResult) {
                 val blurred = screenshot.hardwareBuffer.use { buffer ->
                     Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
                         ?.copy(Bitmap.Config.ARGB_8888, false)
-                        ?.let { Wallpaper.blur(it, 10) }
+                        ?.let { Wallpaper.blur(it, BLUR_SCALE) }
                 }
-                show(control, blurred)
+                showControls(themed, blurred)
             }
 
-            override fun onFailure(errorCode: Int) = show(control, null)
+            override fun onFailure(errorCode: Int) = showControls(themed, null)
         })
     }
 
-    private fun show(control: Boolean, blurred: Bitmap?) {
+    private fun showControls(themed: Context, blurred: Bitmap?) {
         opening = false
-        if (panel != null) return
+        if (frame != null) return
+        val dim = ColorDrawable(Color.argb(if (blurred == null) 225 else 118, 0, 0, 0))
+        val glass = blurred?.let { GlassSource(it, BLUR_SCALE.toFloat(), 0.3f) }
+        val controls = ControlPanel(themed, glass, onPower = {
+            removePanel()
+            performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
+        }) { closePanel() }
+        val back = if (blurred == null) dim else LayerDrawable(arrayOf(BitmapDrawable(resources, blurred), dim))
+        show(controls, back, sheet = false)
+    }
 
-        val cp = ControlPanel(ContextThemeWrapper(this, R.style.Theme_Beranda), control) { closePanel() }
-        val dim = ColorDrawable(Color.argb(if (blurred == null) 225 else 128, 0, 0, 0))
-        val background: Drawable =
-            if (blurred == null) dim else LayerDrawable(arrayOf(BitmapDrawable(resources, blurred), dim))
-
-        val frame = FrameLayout(this).apply {
-            this.background = background
-            addView(cp.root, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        }
-
+    private fun show(content: PanelContent, backdrop: Drawable, sheet: Boolean) {
+        val view = PanelFrame(this, content, backdrop, sheet) { removePanel() }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             // Menutupi seluruh layar, termasuk di balik status bar dan navigasi.
             fitInsetsTypes = 0
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-
-        windowManager?.addView(frame, lp)
-        panel = frame
-        controls = cp
-        cp.start()
-
-        frame.alpha = 0f
-        frame.animate().alpha(1f).setDuration(140)
-        cp.root.translationY = -dp(120).toFloat()
-        cp.root.springTo(DynamicAnimation.TRANSLATION_Y, 0f, SpringForce.STIFFNESS_LOW, 0.75f)
+        windowManager?.addView(view, lp)
+        frame = view
+        content.start()
+        // Jari bisa sudah lepas selama potret layar diambil.
+        val dy = pull
+        if (dy != null) view.pull(dy) else view.settle(open = true)
     }
 
-    private fun closePanel() {
-        controls?.stop()
-        controls = null
-        panel?.let { windowManager?.removeView(it) }
-        panel = null
+    private fun pullTo(dy: Float) {
+        if (pull == null) return
+        pull = dy
+        frame?.pull(dy)
+    }
+
+    private fun releasePull(velocity: Float) {
+        if (pull == null) return
+        pull = null
+        frame?.releasePull(velocity)
+    }
+
+    private fun closePanel() = frame?.close() ?: Unit
+
+    private fun removePanel() {
+        val view = frame ?: return
+        frame = null
+        view.content.stop()
+        windowManager?.removeView(view)
     }
 }
