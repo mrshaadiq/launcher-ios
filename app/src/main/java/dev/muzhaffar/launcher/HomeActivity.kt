@@ -9,12 +9,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
+import android.app.Activity
+import android.view.WindowInsets
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
-import android.app.Activity
 
 class HomeActivity : Activity() {
 
@@ -28,6 +30,20 @@ class HomeActivity : Activity() {
 
         infoView = findViewById(R.id.info)
         appList = findViewById(R.id.app_list)
+
+        // Padding dihitung di sini, bukan lewat fitsSystemWindows: fitsSystemWindows
+        // menimpa android:padding dengan inset sistem, jadi padding 16dp hilang.
+        val basePad = (16 * resources.displayMetrics.density).toInt()
+        findViewById<LinearLayout>(R.id.root).setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            v.setPadding(
+                basePad + bars.left,
+                basePad + bars.top,
+                basePad + bars.right,
+                basePad + bars.bottom
+            )
+            insets
+        }
 
         findViewById<Button>(R.id.btn_home_settings).setOnClickListener {
             openSafely(Intent(Settings.ACTION_HOME_SETTINGS))
