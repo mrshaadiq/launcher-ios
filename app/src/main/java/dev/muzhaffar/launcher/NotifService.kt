@@ -1,0 +1,66 @@
+package dev.muzhaffar.launcher
+
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+
+/**
+ * Membaca notifikasi aktif untuk ditampilkan di panel.
+ * Izin ini diberikan manual di Settings > Akses notifikasi. Tidak ada data yang dikirim keluar.
+ */
+class NotifService : NotificationListenerService() {
+
+    override fun onListenerConnected() {
+        instance = this
+        active.clear()
+        activeNotifications?.forEach { add(it) }
+        changed()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        add(sbn)
+        changed()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        active.remove(sbn.key)
+        changed()
+    }
+
+    private fun add(sbn: StatusBarNotification) {
+        // Notifikasi milik launcher sendiri dan notifikasi yang sedang berjalan (misalnya musik) tidak dimasukkan.
+        if (sbn.packageName == packageName || sbn.isOngoing) return
+        active[sbn.key] = sbn
+    }
+
+    override fun onListenerDisconnected() {
+        instance = null
+    }
+
+    override fun onDestroy() {
+        instance = null
+        super.onDestroy()
+    }
+
+    companion object {
+        /** Notifikasi aktif, urut masuk. Dipakai satu proses dengan panel. */
+        val active = LinkedHashMap<String, StatusBarNotification>()
+
+        /** Instance yang sedang tersambung, null kalau izin akses notifikasi dicabut. */
+        var instance: NotifService? = null
+            private set
+
+        /** Dipanggil tiap daftar berubah. Panel memasang ini saat terbuka. */
+        var onChanged: (() -> Unit)? = null
+
+        private fun changed() {
+            onChanged?.invoke()
+        }
+
+        /** Membatalkan satu notifikasi dari daftar dan dari status bar. */
+        fun dismiss(key: String) {
+            instance?.cancelNotification(key)
+            active.remove(key)
+            changed()
+        }
+    }
+}

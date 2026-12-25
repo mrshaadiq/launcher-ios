@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="panel_service_desc">Membuka pusat kontrol Beranda saat tepi atas layar digeser ke bawah. Layanan ini tidak membaca isi layar dan tidak mengirim data keluar.</string>
+</resources>
