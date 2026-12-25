@@ -3,6 +3,7 @@ package dev.muzhaffar.launcher
 import android.app.Activity
 import android.content.pm.LauncherActivityInfo
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
@@ -99,11 +100,35 @@ class AllAppsActivity : Activity() {
             val box = IconCell(this)
             box.show(Slot.App(id), installed)
             box.pressable()
-            box.setOnClickListener { installed[id]?.let { launchApp(this, it, box) } }
+            box.setOnClickListener { open(id, box) }
             grid.addView(box, GridLayout.LayoutParams().apply {
                 this.width = width
                 bottomMargin = dp(20)
             })
         }
+    }
+
+    private var leaving = false
+
+    private fun open(id: String, box: IconCell) {
+        val info = installed[id] ?: return
+        if (leaving) return
+        leaving = true
+        val at = IntArray(2)
+        box.icon.getLocationInWindow(at)
+        val half = box.icon.width / 2f
+        val cx = at[0] + half * box.scaleX
+        val cy = at[1] + half * box.scaleY
+        val card = LaunchOverlay(this, box.iconBitmap, RectF(cx - half, cy - half, cx + half, cy + half)) {}
+        addContentView(card, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        card.open {
+            if (!launchApp(this, info, box)) finish()
+        }
+    }
+
+    /** Seperti iOS: setelah membuka aplikasi dari pencarian, pulangnya langsung ke Beranda. */
+    override fun onStop() {
+        super.onStop()
+        if (leaving) finish()
     }
 }

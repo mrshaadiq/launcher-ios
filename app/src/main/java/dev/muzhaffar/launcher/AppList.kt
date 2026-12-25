@@ -19,16 +19,20 @@ fun loadInstalled(context: Context): Map<String, LauncherActivityInfo> {
         .associateBy { it.componentName.flattenToString() }
 }
 
-/** Membuka aplikasi; dari ikon (from) muncul membesar dari posisinya. */
-fun launchApp(context: Context, info: LauncherActivityInfo, from: android.view.View? = null) {
+/** Membuka aplikasi. Kartu yang membesar dari ikon digambar oleh LaunchOverlay di layar pemanggil. */
+fun launchApp(context: Context, info: LauncherActivityInfo, from: android.view.View? = null): Boolean {
     try {
         val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
         val options = from?.let {
-            android.app.ActivityOptions.makeClipRevealAnimation(it, 0, 0, it.width, it.height).toBundle()
+            // Mulai dari seukuran layar = hanya memudar masuk, di atas kartu yang sedang membesar.
+            val all = it.rootView
+            android.app.ActivityOptions.makeScaleUpAnimation(all, 0, 0, all.width, all.height).toBundle()
         }
         launcherApps.startMainActivity(info.componentName, info.user, null, options)
+        return true
     } catch (e: Exception) {
         Toast.makeText(context, "Aplikasi tidak bisa dibuka", Toast.LENGTH_SHORT).show()
+        return false
     }
 }
 

@@ -4,9 +4,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.Intent
-import android.graphics.RenderEffect
-import android.graphics.Shader
+import android.graphics.RectF
 import android.content.pm.LauncherActivityInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
@@ -50,6 +51,12 @@ class HomeActivity : Activity() {
     private var downY = 0f
     private var swipeDone = false
 
+    private lateinit var content: LinearLayout
+    private var launch: LaunchOverlay? = null
+    /** Beranda baru kembali dari aplikasi lain, belum lama tampil. */
+    private var returning = false
+    private var drawnState = ""
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
@@ -66,7 +73,7 @@ class HomeActivity : Activity() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         val status = StatusBar(this)
-        val content = findViewById<LinearLayout>(R.id.content)
+        content = findViewById(R.id.content)
         content.addView(status, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         content.setOnApplyWindowInsetsListener { v, insets ->
             // Status bar Android disembunyikan, tingginya tetap dipakai oleh status bar sendiri.
@@ -106,17 +113,82 @@ class HomeActivity : Activity() {
     }
 
     override fun onStop() {
+        returning = true
         widgets.host.stopListening()
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        root.background = BitmapDrawable(resources, Wallpaper.sharp(this))
-        dockRow.background = GlassDrawable(dockRow, dp(Tokens.RADIUS_DOCK).toFloat())
-        dots.background = GlassDrawable(dots, dp(16).toFloat())
-        done.background = GlassDrawable(done, dp(16).toFloat())
-        refresh()
+        val look = "${Wallpaper.version}/${Prefs.glassTint(this)}"
+        if (look != drawnLook) {
+            drawnLook = look
+            root.background = BitmapDrawable(resources, Wallpaper.sharp(this))
+            dockRow.background = GlassDrawable(dockRow, dp(Tokens.RADIUS_DOCK).toFloat())
+            dots.background = GlassDrawable(dots, dp(16).toFloat())
+            done.background = GlassDrawable(done, dp(16).toFloat())
+            drawnState = ""
+        }
+        if (installed.isEmpty()) refresh() else root.postDelayed(lateRefresh, 700)
+        collapseLaunch()
+        root.postDelayed({ returning = false }, 400)
+    }
+
+    override fun onPause() {
+        root.removeCallbacks(lateRefresh)
+        super.onPause()
+    }
+
+    private var drawnLook = ""
+
+    /** Daftar aplikasi dibaca di luar UI thread, setelah animasi kembali selesai, dan hanya digambar kalau berubah. */
+    private val lateRefresh = Runnable {
+        Thread {
+            val now = loadInstalled(this)
+            runOnUiThread { if (!isDestroyed && !dragging && folder == null) show(now) }
+        }.start()
+    }
+
+    // ---- Animasi buka dan tutup aplikasi ----
+
+    private fun openApp(id: String, box: IconCell) {
+        val info = installed[id] ?: return
+        if (launch != null) return
+        val at = IntArray(2)
+        box.icon.getLocationInWindow(at)
+        // Ikon sedang mengecil karena ditekan; pakai ukuran aslinya.
+        val cx = at[0] + box.icon.width * box.scaleX / 2
+        val cy = at[1] + box.icon.height * box.scaleY / 2
+        val half = box.icon.width / 2f
+        launch = LaunchOverlay(this, box.iconBitmap, RectF(cx - half, cy - half, cx + half, cy + half)) { t ->
+            // Beranda menjauh sedikit di belakang kartu, dan mendekat lagi saat kembali.
+            val s = mix(1f, 0.9f, t.coerceIn(0f, 1f))
+            content.scaleX = s
+            content.scaleY = s
+            content.alpha = 1f - part(t, 0.35f, 1f)
+        }.also {
+            root.addView(it)
+            it.open {
+                if (!launchApp(this, info, box)) collapseLaunch()
+            }
+        }
+        // Kalau aplikasinya ternyata tidak pernah tampil, Beranda jangan sampai tertutup kartu.
+        root.postDelayed(launchTimeout, 2500)
+    }
+
+    private val launchTimeout = Runnable { if (hasWindowFocus()) collapseLaunch() }
+
+    private fun collapseLaunch() {
+        val card = launch ?: return
+        launch = null
+        root.removeCallbacks(launchTimeout)
+        card.close {
+            root.removeView(card)
+            content.scaleX = 1f
+            content.scaleY = 1f
+            content.alpha = 1f
+            GlassDrawable.invalidateTree(content)
+        }
     }
 
     /** Tombol home saat launcher sudah tampil: tutup folder, keluar mode atur, balik ke halaman pertama. */
@@ -124,7 +196,8 @@ class HomeActivity : Activity() {
         super.onNewIntent(intent)
         closeFolder()
         setEditing(false)
-        pager.currentItem = 0
+        // Pulang dari aplikasi tetap di halaman yang sama; baru ketukan berikutnya ke halaman pertama.
+        if (!returning) pager.currentItem = 0
     }
 
     @Deprecated("Back tidak boleh menutup home")
@@ -173,7 +246,16 @@ class HomeActivity : Activity() {
     }
 
     private fun refresh() {
-        installed = loadInstalled(this)
+        drawnState = ""
+        show(loadInstalled(this))
+    }
+
+    private fun show(now: Map<String, LauncherActivityInfo>) {
+        // Menit ikut dihitung karena ikon Jam menunjukkan waktu.
+        val state = now.entries.joinToString { "${it.key}=${it.value.label}" } + java.time.LocalTime.now().minute
+        if (state == drawnState) return
+        drawnState = state
+        installed = now
         val saved = HomeStore.load(file) ?: HomeModel.empty()
         model = syncHome(saved.reserveRows(widgets.rows()), installed.keys)
         HomeStore.save(file, model)
@@ -223,8 +305,8 @@ class HomeActivity : Activity() {
         if (editing) box.jiggle()
         box.setOnClickListener {
             when (slot) {
-                is Slot.App -> if (!editing) installed[slot.id]?.let { launchApp(this, it, box) }
-                is Slot.Folder -> openFolder(slot, pos as Pos.Grid)
+                is Slot.App -> if (!editing) openApp(slot.id, box)
+                is Slot.Folder -> openFolder(slot, pos as Pos.Grid, box)
                 Slot.Blocked -> {}
             }
         }
@@ -359,10 +441,17 @@ class HomeActivity : Activity() {
         apply(model.copy(pages = pages, dock = dock, hidden = model.hidden + id))
     }
 
-    private fun openFolder(slot: Slot.Folder, pos: Pos.Grid) {
-        closeFolder()
+    private fun openFolder(slot: Slot.Folder, pos: Pos.Grid, box: IconCell) {
+        if (folder != null) return
+        val at = IntArray(2)
+        box.icon.getLocationInWindow(at)
+        val half = box.icon.width / 2f
+        val cx = at[0] + half * box.scaleX
+        val cy = at[1] + half * box.scaleY
         folder = FolderOverlay(
             this, slot, installed,
+            from = RectF(cx - half, cy - half, cx + half, cy + half),
+            backdrop = snapshot(),
             onRename = { name -> if (model.slotAt(pos) is Slot.Folder) apply(model.renameFolder(pos, name)) },
             onHold = { id ->
                 val actions = arrayOf("Keluarkan dari folder", "Hapus dari home")
@@ -371,19 +460,26 @@ class HomeActivity : Activity() {
                     if (which == 0) apply(model.takeOutOfFolder(pos, id)) else removeFromHome(id)
                 }.show()
             },
+            onOpen = { id, cell -> openApp(id, cell) },
             onClose = { closeFolder() }
         ).also { root.addView(it) }
-        findViewById<View>(R.id.content).setRenderEffect(
-            RenderEffect.createBlurEffect(dp(14).toFloat(), dp(14).toFloat(), Shader.TileMode.CLAMP)
-        )
     }
+
+    /** Beranda dipotret kecil lalu diburamkan sekali untuk latar folder, jadi tidak ada blur tiap frame. */
+    private fun snapshot(): Bitmap? = runCatching {
+        val scale = 8
+        val small = Bitmap.createBitmap(root.width / scale, root.height / scale, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(small)
+        canvas.scale(1f / scale, 1f / scale)
+        root.draw(canvas)
+        Wallpaper.blur(small, 1)
+    }.getOrNull()
 
     private fun closeFolder() {
         val open = folder ?: return
         folder = null
         open.clearFocus()
-        root.removeView(open)
-        findViewById<View>(R.id.content).setRenderEffect(null)
+        open.close { root.removeView(open) }
     }
 
     // ---- Halaman ----
@@ -434,7 +530,7 @@ class HomeActivity : Activity() {
                 val id = ids[position]
                 box.show(Slot.App(id), installed)
                 box.pressable()
-                box.setOnClickListener { installed[id]?.let { launchApp(this@HomeActivity, it, box) } }
+                box.setOnClickListener { openApp(id, box) }
                 box.setOnLongClickListener {
                     AlertDialog.Builder(this@HomeActivity).setItems(arrayOf("Tambahkan ke home", "Info aplikasi")) { _, which ->
                         if (which == 0) apply(syncHome(model.copy(hidden = model.hidden - id), installed.keys))

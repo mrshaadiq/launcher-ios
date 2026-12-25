@@ -2,5 +2,31 @@
 <resources>
     <style name="Theme.Beranda" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:fontFamily">@font/inter</item>
+        <item name="android:windowAnimationStyle">@style/Animasi.Dorong</item>
+    </style>
+
+    <!-- Ditandai "memperlihatkan wallpaper" supaya sistem memakai animasi pulang ke home, bukan animasi geser. -->
+    <style name="Theme.Beranda.Home">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+
+    <!-- Pencarian menyatu dengan Beranda, jadi cukup memudar. -->
+    <style name="Theme.Beranda.Pudar">
+        <item name="android:windowAnimationStyle">@style/Animasi.Pudar</item>
+    </style>
+
+    <style name="Animasi.Dorong" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/push_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/push_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/pop_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/pop_exit</item>
+    </style>
+
+    <style name="Animasi.Pudar" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/hold</item>
+        <item name="android:activityCloseEnterAnimation">@anim/hold</item>
+        <item name="android:activityCloseExitAnimation">@anim/fade_out</item>
     </style>
 </resources>

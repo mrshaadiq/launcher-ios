@@ -12,20 +12,46 @@ import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import androidx.dynamicanimation.animation.DynamicAnimation
+import android.graphics.Bitmap
+import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
+import android.view.View
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 
 /** Folder yang terbuka di atas home: nama bisa diganti, isi dalam kartu kaca. */
 class FolderOverlay(
     context: Context,
     folder: Slot.Folder,
     installed: Map<String, LauncherActivityInfo>,
+    /** Tempat ikon folder di layar; kartu mekar dari sini dan kembali ke sini. */
+    private val from: RectF,
+    backdrop: Bitmap?,
     private val onRename: (String) -> Unit,
     private val onHold: (String) -> Unit,
+    private val onOpen: (String, IconCell) -> Unit,
     private val onClose: () -> Unit
 ) : FrameLayout(context) {
 
+    private val back = View(context).apply {
+        val dim = ColorDrawable(Color.argb(70, 0, 0, 0))
+        background = if (backdrop == null) dim else LayerDrawable(arrayOf(BitmapDrawable(resources, backdrop), dim))
+        alpha = 0f
+    }
+    private val column = LinearLayout(context)
+    private val card = ScrollView(context)
+    private val spring = SpringAnimation(FloatValueHolder(0f)).apply {
+        minimumVisibleChange = 0.002f
+        spring = SpringForce().setStiffness(300f).setDampingRatio(0.86f)
+        addUpdateListener { _, t, _ -> step(t) }
+    }
+    private var onClosed: (() -> Unit)? = null
+
     init {
-        setBackgroundColor(Color.argb(110, 0, 0, 0))
+        addView(back)
         setOnClickListener { onClose() }
 
         val name = EditText(context).apply {
@@ -48,7 +74,7 @@ class FolderOverlay(
             val cell = IconCell(context)
             cell.show(Slot.App(id), installed)
             cell.pressable()
-            cell.setOnClickListener { installed[id]?.let { launchApp(context, it, cell) } }
+            cell.setOnClickListener { onOpen(id, cell) }
             cell.setOnLongClickListener { onHold(id); true }
             grid.addView(cell, GridLayout.LayoutParams().apply {
                 this.width = width
@@ -56,14 +82,16 @@ class FolderOverlay(
             })
         }
 
-        val card = ScrollView(context).apply {
+        card.apply {
             isClickable = true
+            // Persegi seperti di iOS, walau isinya sedikit.
+            minimumHeight = resources.displayMetrics.widthPixels - context.dp(48)
             setPadding(context.dp(12), context.dp(20), context.dp(12), context.dp(4))
             addView(grid)
         }
         card.background = GlassDrawable(card, context.dp(40).toFloat(), 0.22f)
 
-        val column = LinearLayout(context).apply {
+        column.apply {
             orientation = LinearLayout.VERTICAL
             addView(name)
             addView(card)
@@ -73,12 +101,31 @@ class FolderOverlay(
             marginEnd = context.dp(24)
         })
 
-        column.scaleX = 0.7f
-        column.scaleY = 0.7f
-        column.springTo(DynamicAnimation.SCALE_X, 1f)
-        column.springTo(DynamicAnimation.SCALE_Y, 1f)
-        alpha = 0f
-        animate().alpha(1f).setDuration(150).withEndAction { GlassDrawable.invalidateTree(this) }
-        column.viewTreeObserver.addOnDrawListener { if (column.scaleX != 1f) card.invalidate() }
+        column.alpha = 0f
+        spring.addEndListener { _, _, value, _ ->
+            if (value < 0.5f) onClosed?.invoke() else GlassDrawable.invalidateTree(this)
+        }
+        column.post { spring.animateToFinalPosition(1f) }
+    }
+
+    fun close(onEnd: () -> Unit) {
+        onClosed = onEnd
+        spring.spring.dampingRatio = 1f
+        spring.animateToFinalPosition(0f)
+    }
+
+    /** 0 = seukuran ikon folder di tempatnya, 1 = kartu penuh di tengah layar. */
+    private fun step(t: Float) {
+        val small = from.width() / card.width.coerceAtLeast(1)
+        val s = mix(small, 1f, t)
+        column.pivotX = card.width / 2f
+        column.pivotY = card.top + card.height / 2f
+        column.scaleX = s
+        column.scaleY = s
+        column.translationX = (from.centerX() - (column.left + column.pivotX)) * (1f - t)
+        column.translationY = (from.centerY() - (column.top + column.pivotY)) * (1f - t)
+        column.alpha = part(t, 0f, 0.35f)
+        back.alpha = t.coerceIn(0f, 1f)
+        card.invalidate()
     }
 }

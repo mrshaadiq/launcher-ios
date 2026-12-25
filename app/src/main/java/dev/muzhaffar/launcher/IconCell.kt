@@ -23,6 +23,9 @@ class IconCell(context: Context, private val showLabel: Boolean = true) : Linear
     val icon = ImageView(context)
     private val label = TextView(context)
 
+    /** Gambar ikon yang sedang tampil, dipakai animasi buka aplikasi. */
+    val iconBitmap: Bitmap? get() = (icon.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+
     init {
         orientation = VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
