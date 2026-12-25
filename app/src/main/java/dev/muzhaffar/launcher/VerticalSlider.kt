@@ -14,18 +14,20 @@ import android.view.View
 class VerticalSlider(
     context: Context,
     icon: Int,
+    /** Warna ikon saat tertutup isian putih. */
+    private val activeTint: Int,
     private val max: Int,
     private var value: Int,
     private val onChange: (Int) -> Unit
 ) : View(context) {
 
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(46, 255, 255, 255) }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(Tokens.GLASS_MEDIUM, 255, 255, 255) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 255, 255, 255) }
     private val glyph = context.getDrawable(icon)!!.mutate()
     private val pill = Path()
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val radius = w * 0.4f
+        val radius = w * 0.49f
         pill.reset()
         pill.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Path.Direction.CW)
     }
@@ -39,7 +41,7 @@ class VerticalSlider(
         val left = (width - size) / 2
         val y = height - size - context.dp(18)
         glyph.setBounds(left, y, left + size, y + size)
-        glyph.setTint(if (top < y + size / 2) Color.DKGRAY else Color.WHITE)
+        glyph.setTint(if (top < y + size / 2) activeTint else Color.WHITE)
         glyph.draw(canvas)
     }
 

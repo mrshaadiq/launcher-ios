@@ -51,8 +51,8 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
     private val notifList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
 
     /** Satu kolom grid: empat kolom dengan tiga celah di dalam tepi 24dp. */
-    private val gap = ctx.dp(14)
-    private val unit = (ctx.resources.displayMetrics.widthPixels - ctx.dp(48) - 3 * ctx.dp(14)) / 4
+    private val gap = ctx.dp(16)
+    private val unit = (ctx.resources.displayMetrics.widthPixels - ctx.dp(74) - 3 * ctx.dp(16)) / 4
     private val double = unit * 2 + gap
 
     private val torchCallback = object : CameraManager.TorchCallback() {
@@ -134,7 +134,7 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
 
     private fun buildControls(): View {
         val column = column()
-        column.setPadding(ctx.dp(24), ctx.dp(72), ctx.dp(24), ctx.dp(32))
+        column.setPadding(ctx.dp(37), ctx.dp(132), ctx.dp(37), ctx.dp(32))
         column.addView(line(connectivity(), media()))
 
         val rotate = round(R.drawable.ic_cc_rotate, "Kunci rotasi") { toggleRotation(it) }
@@ -146,7 +146,7 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
         left.addView(focus(), LinearLayout.LayoutParams(double, unit).apply { topMargin = gap })
 
         val brightness = VerticalSlider(
-            ctx, R.drawable.ic_cc_sun, 255,
+            ctx, R.drawable.ic_cc_sun, Tokens.ORANGE, 255,
             Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
         ) { value ->
             if (canWrite()) {
@@ -158,7 +158,7 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
             }
         }
         val volume = VerticalSlider(
-            ctx, R.drawable.ic_cc_volume,
+            ctx, R.drawable.ic_cc_volume, Tokens.BLUE,
             audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
             audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         ) { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }
@@ -265,7 +265,7 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
         icon.setImageResource(R.drawable.ic_cc_moon)
         icon.setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(10), ctx.dp(10))
         fun show(on: Boolean) {
-            pill.background = panelCard(ctx, 40, if (on) 235 else 46)
+            pill.background = panelCard(ctx, 40, if (on) 235 else Tokens.GLASS_MEDIUM)
             paint(icon, on, PURPLE, Color.WHITE)
             label.setTextColor(if (on) Color.BLACK else Color.WHITE)
         }
@@ -288,7 +288,7 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
 
     private fun card() = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        background = panelCard(ctx, 36)
+        background = panelCard(ctx, Tokens.RADIUS_CARD, Tokens.GLASS_MEDIUM)
         isClickable = true // ketukan di kartu tidak menutup panel
     }
 
@@ -307,7 +307,7 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
     private fun paint(button: ImageView, on: Boolean, activeBack: Int, activeIcon: Int) {
         button.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (on) activeBack else Color.argb(46, 255, 255, 255))
+            setColor(if (on) activeBack else Color.argb(Tokens.GLASS_MEDIUM, 255, 255, 255))
         }
         button.setColorFilter(if (on) activeIcon else Color.WHITE)
     }
@@ -361,10 +361,10 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
     private fun toast(text: String) = Toast.makeText(ctx, text, Toast.LENGTH_SHORT).show()
 
     private companion object {
-        val ORANGE = Color.rgb(255, 149, 0)
-        val GREEN = Color.rgb(52, 199, 89)
-        val BLUE = Color.rgb(10, 132, 255)
-        val RED = Color.rgb(255, 69, 58)
-        val PURPLE = Color.rgb(94, 92, 230)
+        val ORANGE = Tokens.ORANGE
+        val GREEN = Tokens.GREEN
+        val BLUE = Tokens.BLUE
+        val RED = Tokens.RED
+        val PURPLE = Tokens.INDIGO
     }
 }

@@ -171,7 +171,7 @@ class PanelService : AccessibilityService() {
         if (panel != null) return
 
         val cp = ControlPanel(ContextThemeWrapper(this, R.style.Theme_Beranda), control) { closePanel() }
-        val dim = ColorDrawable(Color.argb(if (blurred == null) 225 else 110, 12, 14, 20))
+        val dim = ColorDrawable(Color.argb(if (blurred == null) 225 else 128, 0, 0, 0))
         val background: Drawable =
             if (blurred == null) dim else LayerDrawable(arrayOf(BitmapDrawable(resources, blurred), dim))
 
