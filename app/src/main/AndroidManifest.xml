@@ -42,6 +42,24 @@
             android:exported="false" />
 
         <activity
+            android:name=".NotesActivity"
+            android:exported="true"
+            android:icon="@drawable/ic_notes"
+            android:label="Catatan"
+            android:taskAffinity="dev.muzhaffar.launcher.notes"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".NoteActivity"
+            android:exported="false"
+            android:taskAffinity="dev.muzhaffar.launcher.notes" />
+
+        <activity
             android:name=".LockActivity"
             android:excludeFromRecents="true"
             android:exported="false"
