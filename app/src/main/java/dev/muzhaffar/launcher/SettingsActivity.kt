@@ -61,6 +61,17 @@ class SettingsActivity : Activity() {
         card2.addView(action("Buka akses notifikasi") { openSafely(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
         content.addView(card2)
 
+        content.addView(section("Layar kunci"))
+        val lockCard = card()
+        lockCard.addView(row("Tampilan kunci Beranda", Switch(this).apply {
+            isChecked = Prefs.lockEnabled(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on ->
+                Prefs.get(this@SettingsActivity).edit().putBoolean(Prefs.LOCK_ENABLED, on).apply()
+            }
+        }))
+        content.addView(lockCard)
+        content.addView(hint("Hanya tampilan. PIN atau sidik jari asli tetap dipakai. Butuh izin aksesibilitas."))
+
         content.addView(section("Tampilan"))
         val card3 = card()
         card3.addView(action("Ganti wallpaper") { pickWallpaper() })
