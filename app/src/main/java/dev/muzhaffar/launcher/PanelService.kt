@@ -32,6 +32,18 @@ import androidx.dynamicanimation.animation.SpringForce
  */
 class PanelService : AccessibilityService() {
 
+    companion object {
+        private var running: PanelService? = null
+
+        /** Dipakai Beranda untuk geseran dari bagian atas home. False kalau layanan mati atau panel dimatikan. */
+        fun open(control: Boolean): Boolean {
+            val service = running ?: return false
+            if (!Prefs.panelEnabled(service)) return false
+            service.openPanel(control)
+            return true
+        }
+    }
+
     private var windowManager: WindowManager? = null
     private var strip: View? = null
     private var panel: View? = null
@@ -56,6 +68,7 @@ class PanelService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        running = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         Prefs.get(this).registerOnSharedPreferenceChangeListener(prefsListener)
         registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
@@ -82,6 +95,7 @@ class PanelService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        running = null
         Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
         runCatching { unregisterReceiver(screenReceiver) }
         closePanel()

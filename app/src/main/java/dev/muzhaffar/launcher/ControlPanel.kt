@@ -5,6 +5,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.widget.ImageView
+import android.text.TextUtils
+import android.provider.AlarmClock
+import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
@@ -22,7 +26,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
@@ -44,14 +47,19 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
     }.getOrNull()
 
     private var torchOn = false
-    private lateinit var torchTile: TextView
+    private var torchButton: ImageView? = null
     private val notifList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+
+    /** Satu kolom grid: empat kolom dengan tiga celah di dalam tepi 24dp. */
+    private val gap = ctx.dp(14)
+    private val unit = (ctx.resources.displayMetrics.widthPixels - ctx.dp(48) - 3 * ctx.dp(14)) / 4
+    private val double = unit * 2 + gap
 
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
-            if (cameraId == flashId && control) {
+            if (cameraId == flashId) {
                 torchOn = enabled
-                highlight(torchTile, enabled)
+                torchButton?.let { paint(it, enabled, Color.WHITE, ORANGE) }
             }
         }
     }
@@ -126,29 +134,21 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
 
     private fun buildControls(): View {
         val column = column()
-        media()?.let { column.addView(it, block()) }
+        column.setPadding(ctx.dp(24), ctx.dp(72), ctx.dp(24), ctx.dp(32))
+        column.addView(line(connectivity(), media()))
 
-        torchTile = tile("Senter") { toggleTorch() }
-        val dnd = tile("Jangan\nganggu") { toggleDnd(it) }
-        highlight(dnd, notificationManager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL)
-        val rotate = tile("Kunci\nrotasi") { toggleRotation(it) }
-        highlight(rotate, Settings.System.getInt(ctx.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 0)
+        val rotate = round(R.drawable.ic_cc_rotate, "Kunci rotasi") { toggleRotation(it) }
+        paint(rotate, Settings.System.getInt(ctx.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 0, Color.WHITE, RED)
+        val torch = round(R.drawable.ic_cc_torch, "Senter") { toggleTorch() }
+        torchButton = torch
+        val left = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        left.addView(line(rotate to unit, torch to unit))
+        left.addView(focus(), LinearLayout.LayoutParams(double, unit).apply { topMargin = gap })
 
-        column.addView(row(
-            tile("Wi-Fi") { open(Intent(Settings.Panel.ACTION_WIFI)) },
-            tile("Bluetooth") { open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-            tile("Data") { open(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) },
-            tile("Mode\npesawat") { open(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) }
-        ))
-        column.addView(row(
-            torchTile,
-            dnd,
-            rotate,
-            tile("Kamera") { open(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }
-        ))
-
-        column.addView(label("Kecerahan"))
-        column.addView(slider(255, Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)) { value ->
+        val brightness = VerticalSlider(
+            ctx, R.drawable.ic_cc_sun, 255,
+            Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        ) { value ->
             if (canWrite()) {
                 Settings.System.putInt(
                     ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
@@ -156,58 +156,174 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
                 )
                 Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, maxOf(1, value))
             }
-        }, block())
-        column.addView(label("Volume"))
-        column.addView(slider(
+        }
+        val volume = VerticalSlider(
+            ctx, R.drawable.ic_cc_volume,
             audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
             audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        ) { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }, block())
+        ) { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }
+        val right = LinearLayout(ctx)
+        right.addView(brightness, LinearLayout.LayoutParams(unit, double))
+        right.addView(volume, LinearLayout.LayoutParams(unit, double).apply { marginStart = gap })
+        column.addView(line(left to double, right to double), below())
+
+        column.addView(line(
+            round(R.drawable.ic_cc_timer, "Timer") { open(Intent(AlarmClock.ACTION_SHOW_TIMERS)) } to unit,
+            round(R.drawable.ic_cc_calculator, "Kalkulator") {
+                open(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR))
+            } to unit,
+            round(R.drawable.ic_cc_camera, "Kamera") { open(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) } to unit
+        ), below())
         return column
     }
 
-    /** Kartu musik dari sesi media yang aktif. Butuh akses notifikasi; tanpa itu tidak ditampilkan. */
-    private fun media(): View? {
-        val controller: MediaController = runCatching {
+    /** Kartu 2x2: mode pesawat, data, Wi-Fi, Bluetooth. Ketukan membuka layar sistemnya. */
+    private fun connectivity(): Pair<View, Int> {
+        fun on(key: String) = runCatching { Settings.Global.getInt(ctx.contentResolver, key, 0) != 0 }.getOrDefault(false)
+        val size = (double - ctx.dp(42)) / 2
+        fun button(icon: Int, name: String, key: String, color: Int, intent: Intent) =
+            round(icon, name) { open(intent) }.also { paint(it, on(key), color, Color.WHITE) }
+        fun pair(a: View, b: View) = LinearLayout(ctx).apply {
+            addView(a, LinearLayout.LayoutParams(size, size))
+            addView(b, LinearLayout.LayoutParams(size, size).apply { marginStart = ctx.dp(14) })
+        }
+        val card = card().apply { setPadding(ctx.dp(14), ctx.dp(14), ctx.dp(14), ctx.dp(14)) }
+        card.addView(pair(
+            button(R.drawable.ic_cc_airplane, "Mode pesawat", Settings.Global.AIRPLANE_MODE_ON, ORANGE,
+                Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)),
+            button(R.drawable.ic_cc_data, "Data seluler", "mobile_data", GREEN,
+                Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+        ))
+        card.addView(pair(
+            button(R.drawable.ic_cc_wifi, "Wi-Fi", Settings.Global.WIFI_ON, BLUE, Intent(Settings.Panel.ACTION_WIFI)),
+            button(R.drawable.ic_cc_bluetooth, "Bluetooth", Settings.Global.BLUETOOTH_ON, BLUE,
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        ), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = ctx.dp(14) })
+        return card to double
+    }
+
+    /** Kartu musik 2x2. Sesi media butuh akses notifikasi; tanpa itu tertulis "Tidak diputar". */
+    private fun media(): Pair<View, Int> {
+        val controller: MediaController? = runCatching {
             ctx.getSystemService(MediaSessionManager::class.java)
                 .getActiveSessions(ComponentName(ctx, NotifService::class.java))
                 .firstOrNull()
-        }.getOrNull() ?: return null
-
-        val data = controller.metadata
-        val title = data?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Tidak diputar"
-        val artist = data?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
-        val card = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            background = panelCard(ctx, 26)
-            setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(8))
-        }
-        card.addView(TextView(ctx).apply {
-            text = if (artist.isEmpty()) title else "$title\n$artist"
-            setTextColor(Color.WHITE)
-            maxLines = 2
-        })
-        val playing = controller.playbackState?.state == PlaybackState.STATE_PLAYING
-        var isPlaying = playing
-        fun button(text: String, action: (TextView) -> Unit) = TextView(ctx).apply {
-            this.text = text
+        }.getOrNull()
+        val data = controller?.metadata
+        fun text(value: String, size: Float, color: Int) = TextView(ctx).apply {
+            text = value
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 24f
-            setPadding(0, ctx.dp(8), 0, ctx.dp(8))
-            setOnClickListener { action(this) }
+            textSize = size
+            setTextColor(color)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
-        val buttons = LinearLayout(ctx)
-        val share = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        buttons.addView(button("⏮") { controller.transportControls.skipToPrevious() }, share)
-        buttons.addView(button(if (playing) "⏸" else "▶") {
-            if (isPlaying) controller.transportControls.pause() else controller.transportControls.play()
-            isPlaying = !isPlaying
-            it.text = if (isPlaying) "⏸" else "▶"
-        }, LinearLayout.LayoutParams(share))
-        buttons.addView(button("⏭") { controller.transportControls.skipToNext() }, LinearLayout.LayoutParams(share))
+        val card = card().apply {
+            gravity = Gravity.CENTER
+            setPadding(ctx.dp(12), ctx.dp(12), ctx.dp(12), ctx.dp(12))
+        }
+        card.addView(text(data?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Tidak diputar", 15f, Color.WHITE))
+        card.addView(text(data?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty(), 12f, Color.LTGRAY))
+
+        var playing = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
+        fun button(icon: Int, name: String, action: (ImageView) -> Unit) = ImageView(ctx).apply {
+            setImageResource(icon)
+            contentDescription = name
+            setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(10), ctx.dp(10))
+            setOnClickListener { action(this) }
+            pressable()
+        }
+        val buttons = LinearLayout(ctx).apply { setPadding(0, ctx.dp(18), 0, 0) }
+        val each = { LinearLayout.LayoutParams(0, ctx.dp(44), 1f) }
+        buttons.addView(button(R.drawable.ic_cc_prev, "Sebelumnya") { controller?.transportControls?.skipToPrevious() }, each())
+        buttons.addView(button(if (playing) R.drawable.ic_cc_pause else R.drawable.ic_cc_play, "Putar atau jeda") {
+            val controls = controller?.transportControls ?: return@button
+            if (playing) controls.pause() else controls.play()
+            playing = !playing
+            it.setImageResource(if (playing) R.drawable.ic_cc_pause else R.drawable.ic_cc_play)
+        }, each())
+        buttons.addView(button(R.drawable.ic_cc_next, "Berikutnya") { controller?.transportControls?.skipToNext() }, each())
         card.addView(buttons)
-        return card
+        return card to double
     }
+
+    /** Pil "Jangan ganggu" selebar dua kolom. */
+    private fun focus(): View {
+        val icon = ImageView(ctx)
+        val pill = LinearLayout(ctx).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ctx.dp(12), 0, ctx.dp(12), 0)
+            isClickable = true
+            pressable()
+        }
+        val label = TextView(ctx).apply {
+            text = "Jangan ganggu"
+            textSize = 13f
+            setPadding(ctx.dp(10), 0, 0, 0)
+        }
+        icon.setImageResource(R.drawable.ic_cc_moon)
+        icon.setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(10), ctx.dp(10))
+        fun show(on: Boolean) {
+            pill.background = panelCard(ctx, 40, if (on) 235 else 46)
+            paint(icon, on, PURPLE, Color.WHITE)
+            label.setTextColor(if (on) Color.BLACK else Color.WHITE)
+        }
+        pill.addView(icon, LinearLayout.LayoutParams(ctx.dp(44), ctx.dp(44)))
+        pill.addView(label)
+        show(notificationManager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL)
+        pill.setOnClickListener {
+            if (!notificationManager.isNotificationPolicyAccessGranted) {
+                open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            } else {
+                val on = notificationManager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
+                notificationManager.setInterruptionFilter(
+                    if (on) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL
+                )
+                show(on)
+            }
+        }
+        return pill
+    }
+
+    private fun card() = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        background = panelCard(ctx, 36)
+        isClickable = true // ketukan di kartu tidak menutup panel
+    }
+
+    private fun round(icon: Int, name: String, onClick: (ImageView) -> Unit) = ImageView(ctx).apply {
+        setImageResource(icon)
+        contentDescription = name
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        val pad = unit / 4
+        setPadding(pad, pad, pad, pad)
+        paint(this, false, Color.WHITE, Color.WHITE)
+        setOnClickListener { onClick(this) }
+        pressable()
+    }
+
+    /** Lingkaran tombol: warna latar dan ikon saat aktif, kaca saat mati. */
+    private fun paint(button: ImageView, on: Boolean, activeBack: Int, activeIcon: Int) {
+        button.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (on) activeBack else Color.argb(46, 255, 255, 255))
+        }
+        button.setColorFilter(if (on) activeIcon else Color.WHITE)
+    }
+
+    private fun line(vararg cells: Pair<View, Int>) = LinearLayout(ctx).apply {
+        isBaselineAligned = false
+        cells.forEachIndexed { i, (view, width) ->
+            val height = if (view is ImageView) width else ViewGroup.LayoutParams.WRAP_CONTENT
+            val fixed = if (width == double && view is LinearLayout && view.isClickable) double else height
+            addView(view, LinearLayout.LayoutParams(width, fixed).apply { marginStart = if (i == 0) 0 else gap })
+        }
+    }
+
+    private fun below() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = gap }
 
     private fun toggleTorch() {
         val id = flashId
@@ -218,23 +334,11 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
         runCatching { cameraManager.setTorchMode(id, !torchOn) }.onFailure { toast("Senter tidak bisa dinyalakan") }
     }
 
-    private fun toggleDnd(tile: TextView) {
-        if (!notificationManager.isNotificationPolicyAccessGranted) {
-            open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-            return
-        }
-        val off = notificationManager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
-        notificationManager.setInterruptionFilter(
-            if (off) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL
-        )
-        highlight(tile, off)
-    }
-
-    private fun toggleRotation(tile: TextView) {
+    private fun toggleRotation(button: ImageView) {
         if (!canWrite()) return
         val auto = Settings.System.getInt(ctx.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 1
         Settings.System.putInt(ctx.contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (auto) 0 else 1)
-        highlight(tile, auto)
+        paint(button, auto, Color.WHITE, RED)
     }
 
     /** Kecerahan dan rotasi butuh izin "Ubah setelan sistem"; kalau belum, buka layarnya. */
@@ -242,56 +346,6 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
         if (Settings.System.canWrite(ctx)) return true
         open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}")))
         return false
-    }
-
-    private fun tile(label: String, onClick: (TextView) -> Unit) = TextView(ctx).apply {
-        text = label
-        gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
-        textSize = 11f
-        background = panelCard(ctx, 36)
-        setOnClickListener { onClick(this) }
-        pressable()
-    }
-
-    private fun highlight(tile: TextView, on: Boolean) {
-        tile.background = panelCard(ctx, 36, if (on) 235 else 46)
-        tile.setTextColor(if (on) Color.BLACK else Color.WHITE)
-    }
-
-    private fun row(vararg tiles: View) = LinearLayout(ctx).apply {
-        val size = (ctx.resources.displayMetrics.widthPixels - ctx.dp(40 + 36)) / 4
-        tiles.forEachIndexed { i, tile ->
-            addView(tile, LinearLayout.LayoutParams(size, size).apply { marginStart = if (i == 0) 0 else ctx.dp(12) })
-        }
-        setPadding(0, 0, 0, ctx.dp(12))
-        // Tanpa ini ubin berteks dua baris turun mengikuti garis dasar teks.
-        isBaselineAligned = false
-    }
-
-    private fun slider(max: Int, value: Int, onChange: (Int) -> Unit) = SeekBar(ctx).apply {
-        this.max = max
-        progress = value
-        background = panelCard(ctx, 24)
-        setPadding(ctx.dp(20), ctx.dp(16), ctx.dp(20), ctx.dp(16))
-        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                if (fromUser) onChange(value)
-            }
-            override fun onStartTrackingTouch(bar: SeekBar) {}
-            override fun onStopTrackingTouch(bar: SeekBar) {}
-        })
-    }
-
-    private fun block() = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-    ).apply { bottomMargin = ctx.dp(12) }
-
-    private fun label(text: String) = TextView(ctx).apply {
-        this.text = text
-        setTextColor(Color.LTGRAY)
-        textSize = 12f
-        setPadding(ctx.dp(8), 0, 0, ctx.dp(4))
     }
 
     /** Membuka layar sistem lalu menutup panel, supaya layarnya tidak tertutup overlay. */
@@ -305,4 +359,12 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
     }
 
     private fun toast(text: String) = Toast.makeText(ctx, text, Toast.LENGTH_SHORT).show()
+
+    private companion object {
+        val ORANGE = Color.rgb(255, 149, 0)
+        val GREEN = Color.rgb(52, 199, 89)
+        val BLUE = Color.rgb(10, 132, 255)
+        val RED = Color.rgb(255, 69, 58)
+        val PURPLE = Color.rgb(94, 92, 230)
+    }
 }

@@ -139,7 +139,12 @@ class HomeActivity : Activity() {
                     val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
                     super.dispatchTouchEvent(cancel)
                     cancel.recycle()
-                    startActivity(Intent(this, AllAppsActivity::class.java))
+                    // Seperti iOS: dari bagian atas membuka panel (kanan = pusat kontrol), selain itu pencarian.
+                    val screen = resources.displayMetrics
+                    val fromTop = downY < screen.heightPixels * 0.22f
+                    if (!fromTop || !PanelService.open(control = downX > screen.widthPixels / 2)) {
+                        startActivity(Intent(this, AllAppsActivity::class.java))
+                    }
                     return true
                 }
             }
