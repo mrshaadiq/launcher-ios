@@ -56,9 +56,16 @@ class LaunchOverlay(
     }
 
     fun close(onEnd: () -> Unit) {
-        // Aplikasinya sendiri sudah menyusut oleh sistem; kartu meneruskan dari tengah jalan ke ikon.
-        progress = 0.5f
+        prepareClose()
         run(0f, 230f, onEnd)
+    }
+
+    /** Aplikasinya sendiri sudah menyusut oleh sistem; kartu meneruskan dari ukuran itu ke ikon. */
+    fun prepareClose() {
+        spring?.cancel()
+        progress = 0.43f
+        onStep(progress)
+        invalidate()
     }
 
     private fun run(target: Float, stiffness: Float, onEnd: () -> Unit) {
@@ -95,7 +102,7 @@ class LaunchOverlay(
         rect.set(cx - hw, cy - hh, cx + hw, cy + hh)
         val radius = mix(from.width() * 0.25f, screenRadius, part(t, 0f, 0.6f)).coerceAtMost(minOf(hw, hh))
 
-        val fade = 1f - part(t, 0.1f, 0.5f)
+        val fade = 1f - part(t, 0.08f, 0.38f)
         paint.color = back
         paint.alpha = (255 * part(t, 0f, 0.12f)).toInt()
         canvas.drawRoundRect(rect, radius, radius, paint)

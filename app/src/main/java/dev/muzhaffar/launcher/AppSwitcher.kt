@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.pm.LauncherApps
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.BitmapDrawable
@@ -47,6 +48,10 @@ private const val FRONT = 0.05f
 class AppSwitcher(
     context: Context,
     apps: List<RecentApp>,
+    /** Kartu pertama adalah aplikasi yang tadi ditarik jari: melebur masuk di tempat yang sama. */
+    private val following: Boolean,
+    /** Potret buram Beranda kalau dipanggil dari Beranda; kartu menyusul setelah jari jelas ditahan. */
+    home: Bitmap?,
     private val onHome: () -> Unit,
     /** Dipanggil saat sudah aman menghapus jendela ini. */
     private val onClosed: () -> Unit
@@ -98,8 +103,19 @@ class AppSwitcher(
             visibility = if (cards.isEmpty()) VISIBLE else GONE
         }
         addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (home != null) {
+            // Dari Beranda yang tajam ke latar pemindah tanpa lompatan warna.
+            val cover = View(context).apply { background = BitmapDrawable(resources, home) }
+            addView(cover, 1, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            cover.animate().alpha(0f).setStartDelay(HOLD).setDuration(260).withEndAction { removeView(cover) }
+            empty.alpha = 0f
+            empty.animate().alpha(1f).setStartDelay(HOLD).setDuration(200)
+        }
         place()
-        entering.animateToFinalPosition(1f)
+        alpha = 0f
+        animate().alpha(1f).setDuration(130)
+        if (following) entering.animateToFinalPosition(1f)
+        else postDelayed({ if (!leaving) entering.animateToFinalPosition(1f) }, HOLD)
     }
 
     private fun build(card: Card): View {
@@ -108,9 +124,7 @@ class AppSwitcher(
             setPadding(context.dp(10), 0, 0, context.dp(8))
         }
         val size = context.dp(28)
-        card.icon.setImageBitmap(AppIcons.get("notif:${card.app.component.packageName}", size) {
-            runCatching { context.packageManager.getApplicationIcon(card.app.component.packageName) }.getOrNull()
-        })
+        card.icon.setImageBitmap(iconOf(card.app, size))
         head.addView(card.icon, LinearLayout.LayoutParams(size, size).apply { marginEnd = context.dp(9) })
         card.label.apply {
             text = card.app.label
@@ -139,15 +153,24 @@ class AppSwitcher(
         } else {
             // Aplikasi yang melarang potret layar: cukup ikonnya di tengah.
             val big = context.dp(76)
-            card.image.setImageBitmap(AppIcons.get("besar:${card.app.component.packageName}", big) {
-                runCatching { context.packageManager.getApplicationIcon(card.app.component.packageName) }.getOrNull()
-            })
+            card.image.setImageBitmap(iconOf(card.app, big))
             frame.addView(card.image, LayoutParams(big, big, Gravity.CENTER))
         }
         card.holder.clipChildren = false
         card.holder.clipToPadding = false
         card.holder.addView(frame, LinearLayout.LayoutParams(cardW, cardH))
         return card.holder
+    }
+
+    /** Ikon yang sama dengan di Beranda. */
+    private fun iconOf(app: RecentApp, size: Int): Bitmap? {
+        val id = app.component.flattenToString()
+        val role = SystemIcons.roleOf(context, id)
+        val own = app.component.packageName == context.packageName
+        return AppIcons.get("kartu:" + SystemIcons.cacheKey(role, id), size, bleed = own || role != null) {
+            if (role != null) SystemIcons.drawable(context, role)
+            else runCatching { context.packageManager.getActivityIcon(app.component) }.getOrNull()
+        }
     }
 
     private fun spring(stiffness: Float, damping: Float, onStep: (Float) -> Unit) = SpringAnimation(FloatValueHolder(0f)).apply {
@@ -163,9 +186,10 @@ class AppSwitcher(
             val d = scroll - i + card.shift
             val x = switcherOffset(d) * screenW
             // Kartu depan masuk dari ukuran hampir penuh; yang lain menyusul dari kiri.
-            val from = if (i == 0) 0f else -screenW * 0.9f
+            val lead = i == 0 && following
+            val from = if (lead) 0f else -screenW * 0.9f
             val depth = 1f + 0.035f * d.coerceIn(-3f, 0f)
-            val s = depth * if (i == 0) mix(1.18f, 1f, t) else 1f
+            val s = depth * if (lead) mix(0.92f, 1f, t) else 1f
             card.holder.apply {
                 pivotX = cardW / 2f
                 pivotY = header + cardH / 2f
@@ -261,7 +285,7 @@ class AppSwitcher(
     private fun discard(card: Card) {
         val index = cards.indexOf(card)
         if (index < 0) return
-        RecentApps.remove(card.app)
+        RecentApps.remove(context, card.app)
         card.holder.animate().translationY(-screenH.toFloat()).setDuration(260)
             .setInterpolator(android.view.animation.PathInterpolator(0.32f, 0.72f, 0f, 1f))
             .withEndAction { removeView(card.holder) }
@@ -323,7 +347,7 @@ class AppSwitcher(
                 app.component, Process.myUserHandle(), null, ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
             )
         }.isSuccess
-        if (!ok) RecentApps.remove(app)
+        if (!ok) RecentApps.remove(context, app)
         fade(if (ok) 380 else 0)
     }
 
@@ -331,11 +355,36 @@ class AppSwitcher(
         animate().alpha(0f).setStartDelay(delay).setDuration(160).withEndAction(onClosed)
     }
 
-    /** Ke Beranda: kartu meluncur ke kiri sambil latarnya memudar. */
-    fun close() {
+    /** Jarinya ternyata pulang: kartu menyusut dan menyerahkan sisanya ke animasi Beranda. */
+    fun land() {
+        if (leaving) return
+        if (enter > 0.97f) return close(home = false)
+        leaving = true
+        entering.cancel()
+        cards.firstOrNull()?.holder?.animate()?.scaleX(0.86f)?.scaleY(0.86f)?.setDuration(170)
+        for (card in cards.drop(1)) card.holder.visibility = INVISIBLE
+        animate().alpha(0f).setDuration(170).withEndAction(onClosed)
+    }
+
+    /** Geseran dibatalkan atau pindah ke app sebelah: app-nya sudah tampil di bawah jendela ini. */
+    fun reveal(app: RecentApp?) {
         if (leaving) return
         leaving = true
-        onHome()
+        entering.cancel()
+        val front = cards.firstOrNull()
+        if (following && front != null && front.app === app) {
+            front.holder.animate().scaleX(1f / SCALE).scaleY(1f / SCALE).translationX(0f).setDuration(180)
+            for (card in cards.drop(1)) card.holder.animate().alpha(0f).setDuration(100)
+            animate().alpha(0f).setStartDelay(150).setDuration(90).withEndAction(onClosed)
+        } else animate().alpha(0f).setDuration(160).withEndAction(onClosed)
+    }
+
+    /** Ke Beranda: kartu meluncur ke kiri sambil latarnya memudar. */
+    fun close(home: Boolean = true) {
+        if (leaving) return
+        leaving = true
+        entering.cancel()
+        if (home) onHome()
         for (card in cards) {
             card.holder.animate().translationX(card.holder.translationX - screenW * 0.35f).alpha(0f).setDuration(220)
         }
@@ -345,5 +394,7 @@ class AppSwitcher(
 
     private companion object {
         const val SCALE = 0.64f
+        /** Usap cepat di Beranda selesai sebelum ini, jadi kartunya tidak sempat muncul. */
+        const val HOLD = 450L
     }
 }

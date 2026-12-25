@@ -189,7 +189,7 @@ class SettingsContent(private val host: SettingsActivity) {
         SettingGroup(listOf(SettingRow("App Layar Utama") { host.openFirst(setting(Settings.ACTION_HOME_SETTINGS)) }),
             footer = "Pilih Beranda supaya tombol dan gestur pulang membukanya."),
         SettingGroup(listOf(prefToggle("Pemindah App Gaya iOS", Prefs.SWITCHER_ENABLED, Prefs::switcherEnabled), accessibility()),
-            footer = "Usap ke atas dari tepi bawah lalu tahan. Beranda mencatat app yang baru dibuka dan memotret layarnya untuk kartu. Potret hanya ada di memori, tidak disimpan, dan tidak dikirim.")
+            footer = "Usap ke atas dari tepi bawah lalu tahan. Beranda mencatat app yang baru dibuka dan memotret layarnya untuk kartu. Urutan app disimpan di HP. Potret hanya ada di memori dan tidak dikirim.")
     )
 
     private fun wallpaper() = listOf(

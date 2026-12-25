@@ -1,12 +1,15 @@
 package dev.muzhaffar.launcher
 
 import android.accessibilityservice.AccessibilityService
+import android.app.ActivityOptions
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.content.pm.LauncherApps
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.BitmapDrawable
@@ -15,6 +18,8 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.Display
 import android.view.Gravity
@@ -36,6 +41,9 @@ class PanelService : AccessibilityService() {
 
     companion object {
         private const val BLUR_SCALE = 10
+
+        /** Selama ini tanpa kabar dari Beranda atau app lain berarti jarinya ditahan. */
+        private const val HELD = 450L
         private var running: PanelService? = null
 
         /** Dipakai Beranda untuk geseran dari bagian atas home. False kalau layanan mati atau panel dimatikan. */
@@ -46,9 +54,29 @@ class PanelService : AccessibilityService() {
             return true
         }
 
-        /** Beranda tampil lagi karena gestur pulang: pemindah aplikasi yang masih terbuka ikut ditutup. */
+        /** Beranda tampil lagi karena gestur pulang. */
         fun onHome() {
-            running?.switcher?.close()
+            running?.landed()
+        }
+
+        /** App yang baru ditinggalkan, supaya Beranda bisa menyusutkannya ke ikonnya. Hanya sekali baca. */
+        fun takeLeft(): RecentApp? = running?.run {
+            val app = if (restoring == null) left ?: current else null
+            left = null
+            current = null
+            app
+        }
+
+        /**
+         * Selama gestur pulang, Android baru menampilkan Beranda setelah animasinya sendiri selesai. Sampai saat itu
+         * Beranda digambar di jendela layanan ini, jadi kartunya terlihat menyusut ke ikon.
+         */
+        fun mirror(home: View, onShown: () -> Unit) {
+            running?.addMirror(home, onShown) ?: onShown()
+        }
+
+        fun homeVisible() {
+            running?.apply { if (mirror?.home != null) handler.postDelayed(unmirror, 50) }
         }
 
         /** Jari masih menarik (dy piksel sejak panel dipanggil), lalu dilepas dengan kecepatan tertentu. */
@@ -66,13 +94,15 @@ class PanelService : AccessibilityService() {
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Prefs.PANEL_ENABLED) applyEnabled()
-        if (key == Prefs.SWITCHER_ENABLED && !Prefs.switcherEnabled(this)) RecentApps.clear()
+        if (key == Prefs.SWITCHER_ENABLED && !Prefs.switcherEnabled(this)) RecentApps.forget(this)
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            restoring = null
             removePanel()
             removeSwitcher()
+            removeMirror()
             handler.removeCallbacksAndMessages(null)
             if (Prefs.lockEnabled(context)) {
                 try {
@@ -88,6 +118,7 @@ class PanelService : AccessibilityService() {
         running = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         Prefs.get(this).registerOnSharedPreferenceChangeListener(prefsListener)
+        if (Prefs.switcherEnabled(this)) RecentApps.load(this)
         registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         applyEnabled()
     }
@@ -110,40 +141,148 @@ class PanelService : AccessibilityService() {
     private var switcher: AppSwitcher? = null
     private var current: RecentApp? = null
 
+    private var left: RecentApp? = null
+
+    /** App yang harus kembali tampil karena geseran dari tepi bawah hanya dimaksudkan menutup panel. */
+    private var restoring: RecentApp? = null
+
+    private var mirror: Mirror? = null
+    private val unmirror = Runnable { removeMirror() }
+    private var landedAt = 0L
+
+    /** Jendela bening yang disiapkan saat gestur mulai, supaya Beranda langsung tergambar begitu jari lepas. */
+    private inner class Mirror : View(this@PanelService) {
+        var home: View? = null
+        var onShown: (() -> Unit)? = null
+
+        override fun onDraw(canvas: Canvas) {
+            val target = home ?: return
+            target.draw(canvas)
+            onShown?.let { post(it) }
+            onShown = null
+            postInvalidateOnAnimation()
+        }
+    }
+
+    private fun armMirror() {
+        if (mirror != null) return
+        val lp = overlay().apply {
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        mirror = Mirror().also { windowManager?.addView(it, lp) }
+        handler.removeCallbacks(unmirror)
+        handler.postDelayed(unmirror, 1500)
+    }
+
+    private fun addMirror(home: View, onShown: () -> Unit) {
+        armMirror()
+        mirror?.apply {
+            this.home = home
+            this.onShown = onShown
+            invalidate()
+        }
+        handler.removeCallbacks(unmirror)
+        handler.postDelayed(unmirror, 1500)
+    }
+
+    private fun removeMirror() {
+        handler.removeCallbacks(unmirror)
+        mirror?.let { windowManager?.removeView(it) }
+        mirror = null
+    }
+
     private val openSwitcher = Runnable { showSwitcher() }
     private val snap = Runnable { snapshotCurrent() }
+    private val restore = Runnable { restoring?.let { start(it) } }
+    private val restored = Runnable {
+        restoring = null
+        removePanel()
+    }
 
-    /** Hanya memakai nama paket dan nama layar yang baru tampil. */
+    /** Hanya memakai nama paket dan nama layar yang baru tampil. Isi layar tidak dibaca. */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || !Prefs.switcherEnabled(this)) return
+        if (event == null || !Prefs.switcherEnabled(this)) return
         val pkg = event.packageName?.toString() ?: return
-        val screen = event.className?.toString().orEmpty()
-        if (pkg == packageName) {
-            // Jendela panel sendiri juga mengirim peristiwa; yang dihitung hanya layar Beranda.
-            if (screen.endsWith("HomeActivity")) {
-                current = null
-                handler.removeCallbacks(openSwitcher)
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // Digulung atau diketuk: potret lagi setelah tenang, supaya kartu sama dengan layar yang ditinggalkan.
+            if (pkg == current?.component?.packageName) {
                 handler.removeCallbacks(snap)
-                switcher?.close()
+                handler.postDelayed(snap, 700)
+            }
+            return
+        }
+        val screen = event.className?.toString().orEmpty()
+        // Dialog dan jendela kecil memakai nama kelas Android; yang dihitung hanya layar penuh.
+        if (pkg == packageName) {
+            when (screen.substringAfterLast('.')) {
+                "HomeActivity", "AllAppsActivity" -> {
+                    if (restoring == null) current = null
+                    handler.removeCallbacks(snap)
+                }
+                "NotesActivity", "NoteActivity" -> shown(RecentApps.onShown(this, pkg, NotesActivity::class.java))
+                "SettingsActivity", "UjiActivity" -> shown(RecentApps.onShown(this, pkg, SettingsActivity::class.java))
             }
             return
         }
         if (screen.contains("Recents")) {
             handler.removeCallbacks(snap)
-            // Layar recents muncul begitu jari mulai menggeser, juga saat cuma mau pulang. Setengah detik tanpa
-            // Beranda berarti jarinya ditahan.
-            if (switcher == null) {
-                handler.removeCallbacks(openSwitcher)
-                handler.postDelayed(openSwitcher, 480)
-            }
+            // Usap cepat: Beranda sudah melapor lebih dulu daripada peristiwa ini.
+            if (landedAt >= event.eventTime || switcher != null || frame != null || restoring != null) return
+            // Muncul begitu jari mulai menggeser. Dari app, kartu bawaan menempel di jari sampai jelas ditahan;
+            // pulang, batal, atau pindah app selalu disusul layar lain sebelum itu. Dari Beranda tidak ada kartu
+            // yang perlu diikuti, jadi langsung ditutup.
+            left = current
+            if (current != null) armMirror()
+            handler.removeCallbacks(openSwitcher)
+            handler.postDelayed(openSwitcher, if (current == null) 0 else HELD)
             return
         }
-        val app = RecentApps.onShown(this, pkg) ?: return
-        current = app
+        val app = RecentApps.onShown(this, pkg)
+        if (app != null && (current !== app || !screen.startsWith("android."))) shown(app)
+    }
+
+    private fun shown(app: RecentApp?) {
+        if (app == null) return
+        left = null
         handler.removeCallbacks(openSwitcher)
+        removeMirror()
+        switcher?.reveal(app)
+        if (restoring === app) {
+            handler.removeCallbacks(restore)
+            handler.removeCallbacks(restored)
+            handler.postDelayed(restored, 250)
+        }
+        current = app
         handler.removeCallbacks(snap)
         // Setelah layarnya jadi, lalu dua kali lagi untuk isi yang selesai dimuat belakangan.
-        for (wait in longArrayOf(1200, 3000, 8000)) handler.postDelayed(snap, wait)
+        for (wait in longArrayOf(900, 3000, 8000)) handler.postDelayed(snap, wait)
+    }
+
+    private fun landed() {
+        landedAt = SystemClock.uptimeMillis()
+        handler.removeCallbacks(openSwitcher)
+        if (restoring != null) {
+            handler.removeCallbacks(restore)
+            handler.post(restore)
+            return
+        }
+        switcher?.land()
+    }
+
+    /** Panel ditutup dari tepi bawah. Kalau di bawahnya ada app, app itu dikembalikan di balik panel. */
+    private fun keepApp() {
+        val app = current ?: return
+        restoring = app
+        handler.postDelayed(restore, 900)
+        handler.postDelayed(restored, 2200)
+    }
+
+    private fun start(app: RecentApp) {
+        runCatching {
+            getSystemService(LauncherApps::class.java).startMainActivity(
+                app.component, Process.myUserHandle(), null, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
+            )
+        }
     }
 
     private fun snapshotCurrent() {
@@ -166,13 +305,24 @@ class PanelService : AccessibilityService() {
 
     private fun showSwitcher() {
         if (switcher != null) return
-        removePanel()
+        removeMirror()
+        val front = current
         val view = AppSwitcher(ContextThemeWrapper(this, R.style.Theme_Beranda), RecentApps.list.toList(),
+            following = front != null && RecentApps.list.firstOrNull() === front,
+            home = if (front == null) HomeActivity.picture() else null,
             // Recents bawaan masih ada di belakang; ganti Beranda dulu sebelum kartu memudar.
-            onHome = { performGlobalAction(GLOBAL_ACTION_HOME) }) { removeSwitcher() }
-        windowManager?.addView(view, overlay())
+            onHome = {
+                left = null
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }) { removeSwitcher() }
+        // Fokus dan sentuhan baru diminta setelah gesturnya selesai, supaya sistem tidak menganggapnya terganggu.
+        val lp = overlay().apply { flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE }
+        windowManager?.addView(view, lp)
         switcher = view
         current = null
+        handler.postDelayed({
+            if (switcher === view) windowManager?.updateViewLayout(view, overlay())
+        }, 900)
     }
 
     private fun removeSwitcher() {
@@ -190,6 +340,7 @@ class PanelService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         worker.shutdown()
         removeSwitcher()
+        removeMirror()
         RecentApps.clear()
         Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
         runCatching { unregisterReceiver(screenReceiver) }
@@ -287,7 +438,10 @@ class PanelService : AccessibilityService() {
     }
 
     private fun show(content: PanelContent, backdrop: Drawable, sheet: Boolean) {
-        val view = PanelFrame(this, content, backdrop, sheet) { removePanel() }
+        val view = PanelFrame(this, content, backdrop, sheet, current?.snapshot, { keepApp() }) {
+            // Jendelanya tetap menutupi sampai app di bawahnya kembali.
+            if (restoring == null) removePanel()
+        }
         windowManager?.addView(view, overlay())
         frame = view
         content.start()

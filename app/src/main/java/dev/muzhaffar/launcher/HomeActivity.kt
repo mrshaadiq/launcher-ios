@@ -62,8 +62,21 @@ class HomeActivity : Activity() {
     private var returning = false
     private var drawnState = ""
 
+    companion object {
+        private var shown: HomeActivity? = null
+
+        /** Potret buram Beranda untuk latar pemindah app. */
+        fun picture(): Bitmap? = shown?.snapshot()
+    }
+
+    override fun onDestroy() {
+        if (shown === this) shown = null
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        shown = this
         setContentView(R.layout.activity_home)
         root = findViewById(R.id.root)
         pager = findViewById(R.id.pager)
@@ -109,7 +122,10 @@ class HomeActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideStatusBar()
+        if (hasFocus) {
+            hideStatusBar()
+            PanelService.homeVisible()
+        }
     }
 
     override fun onStart() {
@@ -135,7 +151,13 @@ class HomeActivity : Activity() {
             drawnState = ""
         }
         if (installed.isEmpty()) refresh() else root.postDelayed(lateRefresh, 700)
-        collapseLaunch()
+        PanelService.onHome()
+        val left = PanelService.takeLeft()
+        returnToIcon(left)
+        if (left != null && returning) {
+            PanelService.mirror(root) { collapseLaunch() }
+            root.postDelayed({ if (hasWindowFocus()) collapseLaunch() }, 600)
+        } else collapseLaunch()
         root.postDelayed({ returning = false }, 400)
     }
 
@@ -159,13 +181,24 @@ class HomeActivity : Activity() {
     private fun openApp(id: String, box: IconCell) {
         val info = installed[id] ?: return
         if (launch != null) return
+        launch = card(info.componentName, box).also {
+            it.open {
+                if (!launchApp(this, info, box)) collapseLaunch()
+            }
+        }
+        // Kalau aplikasinya ternyata tidak pernah tampil, Beranda jangan sampai tertutup kartu.
+        root.postDelayed(launchTimeout, 2500)
+    }
+
+    /** Kartu di antara ikon dan layar penuh, sudah terpasang di atas Beranda. */
+    private fun card(component: android.content.ComponentName, box: IconCell): LaunchOverlay {
         val at = IntArray(2)
         box.icon.getLocationInWindow(at)
         // Ikon sedang mengecil karena ditekan; pakai ukuran aslinya.
         val cx = at[0] + box.icon.width * box.scaleX / 2
         val cy = at[1] + box.icon.height * box.scaleY / 2
         val half = box.icon.width / 2f
-        launch = LaunchOverlay(this, box.iconBitmap, RecentApps.snapshot(info.componentName), RectF(cx - half, cy - half, cx + half, cy + half)) { t ->
+        return LaunchOverlay(this, box.iconBitmap, RecentApps.snapshot(component), RectF(cx - half, cy - half, cx + half, cy + half)) { t ->
             // Beranda menjauh sedikit di belakang kartu, dan mendekat lagi saat kembali.
             val s = mix(1f, 0.9f, t.coerceIn(0f, 1f))
             content.scaleX = s
@@ -173,12 +206,39 @@ class HomeActivity : Activity() {
             content.alpha = 1f - part(t, 0.35f, 1f)
         }.also {
             root.addView(it)
-            it.open {
-                if (!launchApp(this, info, box)) collapseLaunch()
-            }
+            // Saat pulang jendela ini belum ditata ulang sistem, sedangkan kartunya harus langsung tampak.
+            it.layout(0, 0, root.width, root.height)
         }
-        // Kalau aplikasinya ternyata tidak pernah tampil, Beranda jangan sampai tertutup kartu.
-        root.postDelayed(launchTimeout, 2500)
+    }
+
+    /**
+     * Pulang dari app yang tidak dibuka lewat ikon di sini (pencarian, notifikasi, pemindah app): kartunya tetap
+     * menyusut ke ikonnya kalau ikon itu ada di halaman yang tampil.
+     */
+    private fun returnToIcon(app: RecentApp?) {
+        if (app == null) return
+        val box = app.component.flattenToString().let { findCell(pager, it) ?: findCell(dockRow, it) }
+        if (box == null) {
+            launch?.let { root.removeView(it) }
+            launch = null
+            content.alpha = 1f
+            content.scaleX = 0.9f
+            content.scaleY = 0.9f
+            content.animate().scaleX(1f).scaleY(1f).setDuration(350).setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+            return
+        }
+        launch?.let { root.removeView(it) }
+        // Ukuran Beranda dikembalikan dulu supaya letak ikonnya terbaca benar.
+        content.scaleX = 1f
+        content.scaleY = 1f
+        launch = card(app.component, box).also { it.prepareClose() }
+    }
+
+    private fun findCell(view: View, id: String): IconCell? {
+        if (view is IconCell) return view.takeIf { it.tag == id && it.icon.getGlobalVisibleRect(android.graphics.Rect()) }
+        if (view !is ViewGroup) return null
+        for (i in 0 until view.childCount) findCell(view.getChildAt(i), id)?.let { return it }
+        return null
     }
 
     private val launchTimeout = Runnable { if (hasWindowFocus()) collapseLaunch() }
@@ -321,6 +381,7 @@ class HomeActivity : Activity() {
     private fun cell(slot: Slot?, pos: Pos): IconCell {
         val box = IconCell(this, showLabel = pos !is Pos.Dock)
         box.show(slot, installed)
+        box.tag = (slot as? Slot.App)?.id
         box.setOnDragListener { v, e -> onCellDrag(v as IconCell, pos, e) }
         if (slot == null) {
             box.setOnLongClickListener { homeMenu(); true }

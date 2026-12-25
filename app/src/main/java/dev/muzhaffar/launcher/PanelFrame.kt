@@ -2,7 +2,9 @@ package dev.muzhaffar.launcher
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Outline
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -41,6 +43,10 @@ class PanelFrame(
     val content: PanelContent,
     backdrop: Drawable,
     private val sheet: Boolean,
+    /** Potret app di bawah panel. Menutupi gestur pulang sistem selama panel ditutup dari tepi bawah. */
+    private val under: Bitmap?,
+    /** Sistem merebut geseran dari tepi bawah dan akan membawa app di bawahnya pulang. */
+    private val onStolen: () -> Unit,
     private val onClosed: () -> Unit
 ) : FrameLayout(context) {
 
@@ -178,7 +184,11 @@ class PanelFrame(
                 val stolen = e.actionMasked == MotionEvent.ACTION_CANCEL && downY > height * 0.9f
                 when {
                     // Sistem merebut geseran dari tepi bawah; maksudnya tetap menutup.
-                    stolen -> close()
+                    stolen -> {
+                        if (under != null) background = BitmapDrawable(resources, under)
+                        onStolen()
+                        close()
+                    }
                     dragging -> settle(open = if (abs(v) > 400) v > 0 else progress > 0.7f, velocity = v)
                     e.actionMasked == MotionEvent.ACTION_UP && !sheet && !content.busy -> close()
                 }
