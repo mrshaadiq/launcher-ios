@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -14,8 +13,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -40,11 +37,11 @@ class SettingsActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
 
-        content.addView(title("Pengaturan"))
+        content.addView(largeTitle("Pengaturan"))
 
         content.addView(section("Pusat kontrol"))
         val card1 = card()
-        card1.addView(row("Aktif", Switch(this).apply {
+        card1.addView(row("Aktif", Switch(this).iosStyle().apply {
             isChecked = Prefs.panelEnabled(this@SettingsActivity)
             setOnCheckedChangeListener { _, on -> Prefs.setPanelEnabled(this@SettingsActivity, on) }
         }))
@@ -63,7 +60,7 @@ class SettingsActivity : Activity() {
 
         content.addView(section("Layar kunci"))
         val lockCard = card()
-        lockCard.addView(row("Tampilan kunci Beranda", Switch(this).apply {
+        lockCard.addView(row("Tampilan kunci Beranda", Switch(this).iosStyle().apply {
             isChecked = Prefs.lockEnabled(this@SettingsActivity)
             setOnCheckedChangeListener { _, on ->
                 Prefs.get(this@SettingsActivity).edit().putBoolean(Prefs.LOCK_ENABLED, on).apply()
@@ -75,12 +72,17 @@ class SettingsActivity : Activity() {
         content.addView(section("Tampilan"))
         val card3 = card()
         card3.addView(action("Ganti wallpaper") { pickWallpaper() })
-        card3.addView(TextView(this).apply {
+        val glass = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        glass.addView(TextView(this).apply {
             text = "Kaca: bening ↔ pekat"
             setTextColor(Color.WHITE)
-            setPadding(dp(16), dp(8), dp(16), 0)
+            textSize = 17f
+            setPadding(dp(16), dp(12), dp(16), 0)
         })
-        card3.addView(SeekBar(this).apply {
+        glass.addView(SeekBar(this).apply {
+            progressTintList = tint(Tokens.BLUE)
+            thumbTintList = tint(Color.WHITE)
+            progressBackgroundTintList = tint(Color.GRAY)
             max = 60
             progress = Prefs.glassTint(this@SettingsActivity)
             setPadding(dp(24), dp(8), dp(24), dp(16))
@@ -92,6 +94,7 @@ class SettingsActivity : Activity() {
                 override fun onStopTrackingTouch(bar: SeekBar) {}
             })
         })
+        card3.addView(glass)
         content.addView(card3)
 
         content.addView(section("Lainnya"))
@@ -100,17 +103,7 @@ class SettingsActivity : Activity() {
         card4.addView(action("Buka Settings Android") { openSafely(Intent(Settings.ACTION_SETTINGS)) })
         content.addView(card4)
 
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(content)
-        }
-        setContentView(scroll)
-
-        scroll.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars())
-            v.setPadding(0, bars.top, 0, bars.bottom)
-            insets
-        }
+        setIosContent(ScrollView(this).apply { addView(content) })
     }
 
     override fun onResume() {
@@ -168,45 +161,47 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun card(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply {
-            setColor(Color.rgb(28, 28, 30))
-            cornerRadius = dp(14).toFloat()
-        }
+    private fun card(): LinearLayout = groupCard().apply {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
         }
     }
 
+    private fun label(value: String) = TextView(this).apply {
+        text = value
+        setTextColor(Color.WHITE)
+        textSize = 17f
+    }
+
     private fun row(label: String, control: View): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(16), dp(12), dp(16), dp(12))
-        addView(TextView(this@SettingsActivity).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        minimumHeight = dp(52)
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        addView(label(label), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(control)
     }
 
     private fun line(label: String, value: TextView): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(16), dp(12), dp(16), dp(12))
-        addView(TextView(this@SettingsActivity).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        minimumHeight = dp(52)
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        addView(label(label), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(value)
     }
 
-    private fun action(label: String, onClick: () -> Unit): View = Button(this).apply {
-        text = label
-        isAllCaps = false
+    /** Baris yang membuka layar lain, dengan tanda panah di kanan. */
+    private fun action(label: String, onClick: () -> Unit): View = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(52)
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        addView(label(label), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(TextView(this@SettingsActivity).apply {
+            text = "›"
+            setTextColor(Color.GRAY)
+            textSize = 24f
+        })
         setOnClickListener { onClick() }
+        pressable()
     }
 
     private fun valueText() = TextView(this).apply {
@@ -214,27 +209,18 @@ class SettingsActivity : Activity() {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
     }
 
-    private fun title(text: String) = TextView(this).apply {
-        this.text = text
-        setTextColor(Color.WHITE)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
-        setPadding(dp(4), dp(8), 0, dp(16))
-    }
-
     private fun section(text: String) = TextView(this).apply {
-        this.text = text.uppercase()
+        this.text = text
         setTextColor(Color.GRAY)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        setPadding(dp(8), dp(16), 0, dp(6))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        typeface = Tokens.semibold(context)
+        setPadding(dp(16), dp(16), 0, dp(8))
     }
 
     private fun hint(text: String) = TextView(this).apply {
         this.text = text
         setTextColor(Color.GRAY)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        setPadding(dp(8), 0, dp(8), dp(8))
+        setPadding(dp(16), 0, dp(16), dp(8))
     }
-
-    private fun dp(v: Int): Int =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 }

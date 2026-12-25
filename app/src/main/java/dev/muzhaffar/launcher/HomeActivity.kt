@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.Intent
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.content.pm.LauncherActivityInfo
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
@@ -371,6 +373,9 @@ class HomeActivity : Activity() {
             },
             onClose = { closeFolder() }
         ).also { root.addView(it) }
+        findViewById<View>(R.id.content).setRenderEffect(
+            RenderEffect.createBlurEffect(dp(14).toFloat(), dp(14).toFloat(), Shader.TileMode.CLAMP)
+        )
     }
 
     private fun closeFolder() {
@@ -378,6 +383,7 @@ class HomeActivity : Activity() {
         folder = null
         open.clearFocus()
         root.removeView(open)
+        findViewById<View>(R.id.content).setRenderEffect(null)
     }
 
     // ---- Halaman ----

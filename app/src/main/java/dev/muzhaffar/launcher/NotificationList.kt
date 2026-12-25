@@ -4,6 +4,10 @@ import android.app.Notification
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.widget.ImageView
 import android.service.notification.StatusBarNotification
 import android.view.MotionEvent
 import android.view.View
@@ -35,41 +39,53 @@ fun fillNotifications(list: LinearLayout, onOpen: () -> Unit, showText: Boolean 
         return
     }
     for ((pkg, items) in groups) {
-        val name = runCatching {
-            ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
-        }.getOrDefault(pkg)
-        list.addView(TextView(ctx).apply {
-            text = name
-            setTextColor(Color.LTGRAY)
-            textSize = 12f
-            setPadding(ctx.dp(8), ctx.dp(8), 0, ctx.dp(4))
-        })
         for (sbn in items) {
             list.addView(
-                notificationCard(ctx, sbn, onOpen, showText),
+                notificationCard(ctx, pkg, sbn, onOpen, showText),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = ctx.dp(6)
+                    bottomMargin = ctx.dp(8)
                 }
             )
         }
     }
 }
 
-private fun notificationCard(ctx: Context, sbn: StatusBarNotification, onOpen: () -> Unit, showText: Boolean): View {
+private fun notificationCard(ctx: Context, pkg: String, sbn: StatusBarNotification, onOpen: () -> Unit, showText: Boolean): View {
     val extras = sbn.notification.extras
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
     val body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-    val card = TextView(ctx).apply {
-        text = when {
-            !showText -> "Notifikasi"
-            body.isEmpty() -> title
-            else -> "$title\n$body"
-        }
-        setTextColor(Color.WHITE)
-        maxLines = 4
-        setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12))
+    val pm = ctx.packageManager
+    val app = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+
+    fun line(value: String, size: Float, color: Int = Color.WHITE) = TextView(ctx).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        ellipsize = TextUtils.TruncateAt.END
+    }
+
+    val card = LinearLayout(ctx).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(ctx.dp(14), ctx.dp(14), ctx.dp(14), ctx.dp(14))
         background = panelCard(ctx, 24, Tokens.GLASS_MEDIUM)
     }
+    val size = ctx.dp(38)
+    card.addView(ImageView(ctx).apply {
+        setImageBitmap(AppIcons.get("notif:$pkg", size) { runCatching { pm.getApplicationIcon(pkg) }.getOrNull() })
+    }, LinearLayout.LayoutParams(size, size).apply { marginEnd = ctx.dp(12) })
+
+    val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    val head = LinearLayout(ctx)
+    head.addView(line(if (showText && title.isNotEmpty()) title else app, 15f).apply {
+        typeface = Tokens.semibold(ctx)
+        maxLines = 1
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    head.addView(line(DateUtils.formatDateTime(ctx, sbn.postTime, DateUtils.FORMAT_SHOW_TIME), 13f, Color.LTGRAY))
+    texts.addView(head)
+    val detail = if (showText) body else "Notifikasi"
+    if (detail.isNotEmpty()) texts.addView(line(detail, 15f).apply { maxLines = 3 })
+    card.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
     card.setOnClickListener {
         try {
             sbn.notification.contentIntent?.send()

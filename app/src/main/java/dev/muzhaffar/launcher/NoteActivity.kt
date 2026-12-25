@@ -8,7 +8,6 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
@@ -54,6 +53,7 @@ class NoteActivity : Activity() {
 
         title = field("Judul", 26f).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            typeface = Tokens.semibold(context)
             setText(note?.title.orEmpty())
         }
         column.addView(title)
@@ -69,16 +69,7 @@ class NoteActivity : Activity() {
         for (item in if (noteId != 0L) db.items(noteId) else emptyList()) addCheck(item)
         column.addView(action("+ Item checklist") { addCheck(CheckItem("", false)).requestFocus() })
 
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(column)
-            setOnApplyWindowInsetsListener { v, insets ->
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                v.setPadding(0, bars.top, 0, bars.bottom)
-                insets
-            }
-        }
-        setContentView(scroll)
+        setIosContent(ScrollView(this).apply { addView(column) })
     }
 
     override fun onPause() {
@@ -111,7 +102,11 @@ class NoteActivity : Activity() {
     }
 
     private fun addCheck(item: CheckItem): EditText {
-        val box = CheckBox(this).apply { isChecked = item.done }
+        val box = CheckBox(this).apply {
+            isChecked = item.done
+            buttonDrawable = circleCheck()
+            setPadding(dp(8), 0, dp(4), 0)
+        }
         val text = field("Item", 16f).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setText(item.text)

@@ -32,7 +32,8 @@ class FolderOverlay(
             setText(folder.name)
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+            typeface = Tokens.semibold(context)
             background = null
             maxLines = 1
             inputType = EditorInfo.TYPE_CLASS_TEXT
@@ -60,7 +61,7 @@ class FolderOverlay(
             setPadding(context.dp(12), context.dp(20), context.dp(12), context.dp(4))
             addView(grid)
         }
-        card.background = GlassDrawable(card, context.dp(36).toFloat(), 0.22f)
+        card.background = GlassDrawable(card, context.dp(40).toFloat(), 0.22f)
 
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

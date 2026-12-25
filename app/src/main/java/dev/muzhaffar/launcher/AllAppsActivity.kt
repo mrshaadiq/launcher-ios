@@ -35,7 +35,9 @@ class AllAppsActivity : Activity() {
         installed = loadInstalled(this)
 
         val search = EditText(this).apply {
-            hint = "Cari aplikasi"
+            hint = "Cari"
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+            compoundDrawablePadding = dp(8)
             setHintTextColor(Color.LTGRAY)
             setTextColor(Color.WHITE)
             maxLines = 1

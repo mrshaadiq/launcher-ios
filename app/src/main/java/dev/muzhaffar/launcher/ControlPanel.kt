@@ -106,18 +106,22 @@ class ControlPanel(private val ctx: Context, private val control: Boolean, priva
     private fun buildNotifications(): View {
         val column = column()
         column.addView(TextClock(ctx).apply {
-            format24Hour = "HH:mm"
-            format12Hour = "h:mm"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 56f)
-        })
-        column.addView(TextClock(ctx).apply {
             format24Hour = "EEEE, d MMMM"
             format12Hour = "EEEE, d MMMM"
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, ctx.dp(16))
+            textSize = 20f
+            typeface = Tokens.semibold(ctx)
+        })
+        column.addView(TextClock(ctx).apply {
+            format24Hour = "HH:mm"
+            format12Hour = "h:mm"
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 104f)
+            typeface = Tokens.semibold(ctx)
+            includeFontPadding = false
+            setPadding(0, 0, 0, ctx.dp(20))
         })
         val scroll = ScrollView(ctx).apply { addView(notifList) }
         column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

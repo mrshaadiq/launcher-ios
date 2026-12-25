@@ -10,7 +10,6 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.ViewGroup
-import android.view.WindowInsets
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -43,19 +42,16 @@ class NotesActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), 0)
         }
-        column.addView(TextView(this).apply {
-            text = "Catatan"
-            setTextColor(Color.WHITE)
-            textSize = 32f
-            setPadding(dp(4), dp(8), 0, dp(8))
-        })
+        column.addView(largeTitle("Catatan"))
         column.addView(EditText(this).apply {
             hint = "Cari"
             setHintTextColor(Color.GRAY)
             setTextColor(Color.WHITE)
             maxLines = 1
             inputType = android.text.InputType.TYPE_CLASS_TEXT
-            background = cardShape(dp(12))
+            background = cardShape(dp(22))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+            compoundDrawablePadding = dp(8)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable) {
@@ -81,23 +77,18 @@ class NotesActivity : Activity() {
             textSize = 30f
             setTextColor(Color.BLACK)
             background = cardShape(dp(30), NOTES_ACCENT)
+            typeface = Tokens.semibold(context)
             contentDescription = "Catatan baru"
             setOnClickListener { edit(0) }
             pressable()
         }
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
             addView(column)
             addView(add, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.END).apply {
                 setMargins(0, 0, dp(20), dp(20))
             })
-            setOnApplyWindowInsetsListener { v, insets ->
-                val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                v.setPadding(0, bars.top, 0, bars.bottom)
-                insets
-            }
         }
-        setContentView(root)
+        setIosContent(root)
     }
 
     override fun onResume() {
@@ -182,12 +173,13 @@ class NotesActivity : Activity() {
             return
         }
         val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+        val card = groupCard()
+        list.addView(card)
         for (note in notes) {
             val preview = note.body.lineSequence().firstOrNull { it.isNotBlank() }
                 ?: db.items(note.id).joinToString(", ") { it.text }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = cardShape(dp(14))
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 setOnClickListener { edit(note.id) }
             }
@@ -195,6 +187,7 @@ class NotesActivity : Activity() {
                 text = note.title.ifBlank { "Tanpa judul" }
                 setTextColor(Color.WHITE)
                 textSize = 17f
+                typeface = Tokens.semibold(context)
                 maxLines = 1
             })
             row.addView(TextView(this).apply {
@@ -204,9 +197,7 @@ class NotesActivity : Activity() {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
-            list.addView(row, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) })
+            card.addView(row)
         }
     }
 }
