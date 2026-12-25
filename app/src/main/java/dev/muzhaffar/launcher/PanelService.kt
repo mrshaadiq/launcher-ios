@@ -13,6 +13,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
+import android.view.ContextThemeWrapper
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -169,7 +170,7 @@ class PanelService : AccessibilityService() {
         opening = false
         if (panel != null) return
 
-        val cp = ControlPanel(this, control) { closePanel() }
+        val cp = ControlPanel(ContextThemeWrapper(this, R.style.Theme_Beranda), control) { closePanel() }
         val dim = ColorDrawable(Color.argb(if (blurred == null) 225 else 110, 12, 14, 20))
         val background: Drawable =
             if (blurred == null) dim else LayerDrawable(arrayOf(BitmapDrawable(resources, blurred), dim))

@@ -17,7 +17,7 @@
     <application
         android:label="Beranda"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:theme="@style/Theme.Beranda">
 
         <activity
             android:name=".HomeActivity"
@@ -47,7 +47,7 @@
             android:icon="@drawable/ic_notes"
             android:label="Catatan"
             android:taskAffinity="dev.muzhaffar.launcher.notes"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            android:theme="@style/Theme.Beranda">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
