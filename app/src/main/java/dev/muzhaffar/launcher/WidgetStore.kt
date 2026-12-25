@@ -39,3 +39,17 @@ object WidgetStore {
         }
     }
 }
+
+/** Jam dan kalender bawaan yang berurutan ditaruh berdampingan, dua kotak kecil seperti iOS. */
+fun widgetBlocks(list: List<PlacedWidget>): List<List<PlacedWidget>> {
+    val out = mutableListOf<MutableList<PlacedWidget>>()
+    for (w in list) {
+        val last = out.lastOrNull()
+        if (w.builtin && last != null && last.size == 1 && last[0].builtin) last.add(w) else out.add(mutableListOf(w))
+    }
+    return out
+}
+
+fun blockRows(block: List<PlacedWidget>): Int = if (block[0].builtin) 2 else block[0].rows
+
+private val PlacedWidget.builtin get() = provider.startsWith("builtin:")

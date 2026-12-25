@@ -63,11 +63,17 @@ class HomeActivity : Activity() {
         window.setDecorFitsSystemWindows(false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
-        findViewById<View>(R.id.content).setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars())
-            v.setPadding(0, bars.top, 0, bars.bottom)
+        val status = StatusBar(this)
+        val content = findViewById<LinearLayout>(R.id.content)
+        content.addView(status, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
+        content.setOnApplyWindowInsetsListener { v, insets ->
+            // Status bar Android disembunyikan, tingginya tetap dipakai oleh status bar sendiri.
+            val top = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+            status.layoutParams = status.layoutParams.apply { height = top }
+            v.setPadding(0, 0, 0, insets.getInsets(WindowInsets.Type.navigationBars()).bottom)
             insets
         }
+        hideStatusBar()
 
         pager.adapter = PageAdapter()
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
@@ -85,6 +91,11 @@ class HomeActivity : Activity() {
         dots.typeface = Tokens.semibold(this)
         dots.setOnClickListener { startActivity(Intent(this, AllAppsActivity::class.java)) }
         edges.forEachIndexed { i, edge -> edge.setOnDragListener { _, e -> onEdgeDrag(e, if (i == 0) -1 else 1) } }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideStatusBar()
     }
 
     override fun onStart() {

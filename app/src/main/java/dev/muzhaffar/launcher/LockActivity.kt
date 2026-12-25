@@ -50,6 +50,7 @@ class LockActivity : Activity() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
 
+        val status = StatusBar(this, showTime = false)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = LayerDrawable(
@@ -60,11 +61,18 @@ class LockActivity : Activity() {
             )
             setOnApplyWindowInsetsListener { v, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                v.setPadding(dp(16), bars.top + dp(22), dp(16), bars.bottom + dp(8))
+                val top = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+                status.layoutParams = status.layoutParams.apply { height = top }
+                v.setPadding(dp(16), 0, dp(16), bars.bottom + dp(8))
                 insets
             }
         }
 
+        column.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0).apply {
+            marginStart = -dp(16)
+            marginEnd = -dp(16)
+            bottomMargin = dp(22)
+        })
         column.addView(TextClock(this).apply {
             format24Hour = "EEEE, d MMMM"
             format12Hour = "EEEE, d MMMM"
@@ -106,6 +114,7 @@ class LockActivity : Activity() {
             setMargins(dp(30), dp(12), dp(30), dp(20))
         })
         setContentView(column)
+        hideStatusBar()
     }
 
     override fun onStart() {

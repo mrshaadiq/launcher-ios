@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Hanya untuk tahu sedang memakai Wi-Fi atau tidak; launcher tetap tanpa izin internet. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Keduanya hanya aktif kalau pengguna mengizinkannya sendiri di Setelan. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS"
         xmlns:tools="http://schemas.android.com/tools" tools:ignore="ProtectedPermissions" />

@@ -6,23 +6,16 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.GridLayout
 import android.widget.LinearLayout
-import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
-import java.time.LocalDate
-import java.time.YearMonth
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private const val CLOCK = "builtin:clock"
 private const val CALENDAR = "builtin:calendar"
@@ -46,24 +39,48 @@ class Widgets(private val activity: Activity, private val onChanged: () -> Unit)
         return kept
     }
 
-    fun rows(): Int = list().sumOf { it.rows }.coerceAtMost(maxRows)
+    fun rows(): Int = widgetBlocks(list()).sumOf { blockRows(it) }.coerceAtMost(maxRows)
 
     /** Tumpukan widget setinggi rows() baris. */
     fun area(rowHeight: Int): View {
         val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         var used = 0
-        for (w in list()) {
-            val rows = w.rows.coerceAtMost(maxRows - used)
+        for (block in widgetBlocks(list())) {
+            val rows = blockRows(block).coerceAtMost(maxRows - used)
             if (rows <= 0) break
             used += rows
-            val height = rows * rowHeight - activity.dp(8)
-            val view = create(w, height) ?: continue
-            view.setOnLongClickListener { menu(w); true }
-            column.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height).apply {
-                bottomMargin = activity.dp(8)
-            })
+            val slot = rows * rowHeight
+            val line = LinearLayout(activity)
+            for ((i, w) in block.withIndex()) {
+                val view = tile(w, slot) ?: continue
+                line.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    marginStart = if (i == 0) activity.dp(11) else activity.dp(22)
+                    if (i == block.lastIndex) marginEnd = activity.dp(11)
+                })
+            }
+            column.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, slot))
         }
         return column
+    }
+
+    /** Satu widget: kartu di atas, nama di bawahnya seperti label ikon. */
+    private fun tile(w: PlacedWidget, slot: Int): View? {
+        val height = minOf(activity.dp(164), slot - activity.dp(26))
+        val view = create(w, height) ?: return null
+        view.setOnLongClickListener { menu(w); true }
+        val name = when (w.provider) {
+            CLOCK -> "Jam"
+            CALENDAR -> "Kalender"
+            else -> manager.getAppWidgetInfo(w.id)?.loadLabel(activity.packageManager).orEmpty()
+        }
+        return LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
+            addView(text(name, 12f).apply { maxLines = 1 },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = activity.dp(5)
+                })
+        }
     }
 
     private fun create(w: PlacedWidget, height: Int): View? = when (w.provider) {
@@ -72,75 +89,25 @@ class Widgets(private val activity: Activity, private val onChanged: () -> Unit)
         else -> manager.getAppWidgetInfo(w.id)?.let { info ->
             host.createView(activity, w.id, info).apply {
                 val density = resources.displayMetrics.density
-                val width = resources.displayMetrics.widthPixels / density - 24
+                val width = resources.displayMetrics.widthPixels / density - 54
                 updateAppWidgetSize(Bundle(), listOf(SizeF(width, height / density)))
             }
         }
     }
 
-    private fun card() = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        background = GlassDrawable(this, activity.dp(24).toFloat())
-        setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8))
-    }
-
-    private fun text(value: String, sp: Float, color: Int = Color.WHITE) = TextView(activity).apply {
+    private fun text(value: String, sp: Float) = TextView(activity).apply {
         text = value
         gravity = Gravity.CENTER
-        setTextColor(color)
+        setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
     }
 
-    private fun clock(): View = card().apply {
-        addView(TextClock(activity).apply {
-            format24Hour = "HH:mm"
-            format12Hour = "h:mm"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 44f)
-            typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
-        })
-        addView(TextClock(activity).apply {
-            format24Hour = "EEEE, d MMMM"
-            format12Hour = "EEEE, d MMMM"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        })
-        setOnClickListener {
-            open(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS))
-        }
+    private fun clock(): View = ClockFace(activity).apply {
+        setOnClickListener { open(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)) }
     }
 
-    private fun calendar(): View = card().apply {
-        val today = LocalDate.now()
-        val month = YearMonth.from(today)
-        addView(text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("id", "ID"))), 14f))
-        val grid = GridLayout(activity).apply { columnCount = 7 }
-        fun add(view: View) {
-            val spec = GridLayout.LayoutParams(
-                GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f)
-            )
-            spec.width = 0
-            spec.height = 0
-            grid.addView(view, spec)
-        }
-        for (d in listOf("S", "S", "R", "K", "J", "S", "M")) add(text(d, 10f, Color.LTGRAY))
-        for (day in monthCells(month)) {
-            val cell = text(day?.toString() ?: "", 11f)
-            if (day == today.dayOfMonth) {
-                cell.background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.rgb(255, 69, 58))
-                }
-            }
-            add(cell)
-        }
-        addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setOnClickListener {
-            open(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR))
-        }
+    private fun calendar(): View = CalendarFace(activity).apply {
+        setOnClickListener { open(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)) }
     }
 
     private fun open(intent: Intent) {
@@ -152,17 +119,19 @@ class Widgets(private val activity: Activity, private val onChanged: () -> Unit)
     }
 
     private fun menu(w: PlacedWidget) {
-        val actions = arrayOf("Perbesar", "Perkecil", "Pindah ke atas", "Pindah ke bawah", "Hapus widget")
+        val builtin = w.provider.startsWith("builtin:")
+        val actions = arrayOf("Pindah ke atas", "Pindah ke bawah", "Hapus widget") +
+            if (builtin) emptyArray() else arrayOf("Perbesar", "Perkecil")
         AlertDialog.Builder(activity).setTitle("Widget").setItems(actions) { _, which ->
             val all = list().toMutableList()
             val i = all.indexOfFirst { it.id == w.id }
             if (i < 0) return@setItems
-            when (which) {
-                0 -> if (rows() < maxRows) all[i] = w.copy(rows = w.rows + 1) else full()
-                1 -> all[i] = w.copy(rows = maxOf(1, w.rows - 1))
-                2 -> if (i > 0) all.add(i - 1, all.removeAt(i))
-                3 -> if (i < all.lastIndex) all.add(i + 1, all.removeAt(i))
-                4 -> {
+            when (actions[which]) {
+                "Perbesar" -> if (rows() < maxRows) all[i] = w.copy(rows = w.rows + 1) else full()
+                "Perkecil" -> all[i] = w.copy(rows = maxOf(1, w.rows - 1))
+                "Pindah ke atas" -> if (i > 0) all.add(i - 1, all.removeAt(i))
+                "Pindah ke bawah" -> if (i < all.lastIndex) all.add(i + 1, all.removeAt(i))
+                else -> {
                     all.removeAt(i)
                     if (w.id >= 0) host.deleteAppWidgetId(w.id)
                 }
@@ -198,7 +167,8 @@ class Widgets(private val activity: Activity, private val onChanged: () -> Unit)
 
     private fun add(w: PlacedWidget) {
         val all = list()
-        val rows = w.rows.coerceAtMost(maxRows - all.sumOf { it.rows })
+        val used = widgetBlocks(all).sumOf { blockRows(it) }
+        val rows = w.rows.coerceAtMost(maxRows - used)
         if (rows <= 0) {
             full()
             if (w.id >= 0) host.deleteAppWidgetId(w.id)

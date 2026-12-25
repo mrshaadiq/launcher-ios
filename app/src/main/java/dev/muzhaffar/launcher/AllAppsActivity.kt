@@ -55,6 +55,7 @@ class AllAppsActivity : Activity() {
         }
         grid = GridLayout(this).apply { columnCount = HomeModel.COLUMNS }
 
+        val status = StatusBar(this)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = LayerDrawable(
@@ -65,9 +66,16 @@ class AllAppsActivity : Activity() {
             )
             setOnApplyWindowInsetsListener { v, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                v.setPadding(dp(16), bars.top + dp(12), dp(16), bars.bottom)
+                val top = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+                status.layoutParams = status.layoutParams.apply { height = top }
+                v.setPadding(dp(16), 0, dp(16), bars.bottom)
                 insets
             }
+            addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0).apply {
+                marginStart = -dp(16)
+                marginEnd = -dp(16)
+                bottomMargin = dp(12)
+            })
             addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(
                 ScrollView(this@AllAppsActivity).apply { addView(grid) },
@@ -75,6 +83,7 @@ class AllAppsActivity : Activity() {
             )
         }
         setContentView(column)
+        hideStatusBar()
         search.requestFocus()
         filter("")
     }

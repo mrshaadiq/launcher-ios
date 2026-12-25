@@ -62,8 +62,17 @@ class IconCell(context: Context, private val showLabel: Boolean = true) : Linear
         }
     }
 
-    private fun bitmap(id: String, info: LauncherActivityInfo?): Bitmap? =
-        AppIcons.get(id, size, bleed = id.startsWith(context.packageName)) { info?.getIcon(resources.displayMetrics.densityDpi) }
+    private fun bitmap(id: String, info: LauncherActivityInfo?): Bitmap? {
+        val role = SystemIcons.roleOf(context, id)
+        val own = id.startsWith(context.packageName)
+        return AppIcons.get(SystemIcons.cacheKey(role, id), size, bleed = own || role != null) {
+            when {
+                info == null -> null
+                role != null -> SystemIcons.drawable(context, role)
+                else -> info.getIcon(resources.displayMetrics.densityDpi)
+            }
+        }
+    }
 
     /** Pratinjau folder: sembilan ikon pertama, tiga kolom. */
     private fun mosaic(folder: Slot.Folder, installed: Map<String, LauncherActivityInfo>): Bitmap {
