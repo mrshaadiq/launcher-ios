@@ -1,62 +1,98 @@
 package dev.muzhaffar.launcher
 
 import android.app.Activity
-import android.content.Intent
 import android.content.pm.LauncherActivityInfo
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
-import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
-import android.widget.ArrayAdapter
-import android.widget.Button
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
-import android.widget.ListView
+import android.widget.GridLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
 
-/** Semua aplikasi, dengan kotak pencarian. */
+/** Pencarian aplikasi: dibuka dengan menggeser home ke bawah. */
 class AllAppsActivity : Activity() {
 
-    private var all: List<LauncherActivityInfo> = emptyList()
-    private var shown: List<LauncherActivityInfo> = emptyList()
-    private lateinit var adapter: ArrayAdapter<String>
+    private var installed: Map<String, LauncherActivityInfo> = emptyMap()
+    private var shown: List<String> = emptyList()
+    private lateinit var grid: GridLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_all_apps)
+        window.setDecorFitsSystemWindows(false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        installed = loadInstalled(this)
 
-        findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars())
-            v.setPadding(0, bars.top, 0, bars.bottom)
-            insets
+        val search = EditText(this).apply {
+            hint = "Cari aplikasi"
+            setHintTextColor(Color.LTGRAY)
+            setTextColor(Color.WHITE)
+            maxLines = 1
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_ACTION_GO
+            background = panelCard(this@AllAppsActivity, 22)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = filter(s.toString())
+                override fun afterTextChanged(s: Editable?) {}
+            })
+            setOnEditorActionListener { _, _, _ ->
+                shown.firstOrNull()?.let { id -> installed[id]?.let { launchApp(this@AllAppsActivity, it) } }
+                true
+            }
         }
+        grid = GridLayout(this).apply { columnCount = HomeModel.COLUMNS }
 
-        all = loadInstalled(this).values.toList()
-        adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
-        val list = findViewById<ListView>(R.id.list)
-        list.adapter = adapter
-        list.setOnItemClickListener { _, _, position, _ -> launchApp(this, shown[position]) }
-
-        findViewById<EditText>(R.id.search).addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = filter(s?.toString().orEmpty())
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
-        findViewById<Button>(R.id.btn_uji).setOnClickListener {
-            startActivity(Intent(this, UjiActivity::class.java))
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = LayerDrawable(
+                arrayOf(
+                    BitmapDrawable(resources, Wallpaper.blurred(this@AllAppsActivity)),
+                    ColorDrawable(Color.argb(90, 0, 0, 0))
+                )
+            )
+            setOnApplyWindowInsetsListener { v, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                v.setPadding(dp(16), bars.top + dp(12), dp(16), bars.bottom)
+                insets
+            }
+            addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(
+                ScrollView(this@AllAppsActivity).apply { addView(grid) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(16) }
+            )
         }
-        findViewById<Button>(R.id.btn_settings).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
-
+        setContentView(column)
+        search.requestFocus()
         filter("")
     }
 
     private fun filter(query: String) {
         val q = query.trim().lowercase()
-        shown = if (q.isEmpty()) all else all.filter { it.label.toString().lowercase().contains(q) }
-        adapter.clear()
-        adapter.addAll(shown.map { it.label.toString() })
-        adapter.notifyDataSetChanged()
+        shown = installed.filter { q.isEmpty() || it.value.label.toString().lowercase().contains(q) }.keys.toList()
+        grid.removeAllViews()
+        val width = (resources.displayMetrics.widthPixels - dp(32)) / HomeModel.COLUMNS
+        for (id in shown) {
+            val box = IconCell(this)
+            box.show(Slot.App(id), installed)
+            box.pressable()
+            box.setOnClickListener { installed[id]?.let { launchApp(this, it, box) } }
+            grid.addView(box, GridLayout.LayoutParams().apply {
+                this.width = width
+                bottomMargin = dp(20)
+            })
+        }
     }
 }

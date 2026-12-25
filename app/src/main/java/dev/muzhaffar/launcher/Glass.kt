@@ -68,6 +68,8 @@ class GlassDrawable(
             s.setLocalMatrix(matrix)
             fill.shader = s
             canvas.drawRoundRect(rect, radius, radius, fill)
+            veil.setARGB(50, 0, 0, 0)
+            canvas.drawRoundRect(rect, radius, radius, veil)
             veil.setARGB((tint * 255).toInt(), 255, 255, 255)
             canvas.drawRoundRect(rect, radius, radius, veil)
         }
@@ -102,6 +104,9 @@ class GlassDrawable(
                 float edge = clamp(1.0 + d / (radius * 0.8 + 1.0), 0.0, 1.0);
                 float2 dir = c / (length(c) + 0.001);
                 half4 col = bg.eval(p + origin - dir * edge * edge * radius * 0.9);
+                // Latar yang sangat terang diredupkan supaya teks putih tetap terbaca.
+                float lum = dot(float3(col.rgb), float3(0.299, 0.587, 0.114));
+                if (lum > 0.4) col.rgb *= half((0.4 + (lum - 0.4) * 0.2) / lum);
                 col.rgb = mix(col.rgb, half3(1.0), half(tint + edge * edge * 0.16));
                 return half4(col.rgb, 1.0);
             }
