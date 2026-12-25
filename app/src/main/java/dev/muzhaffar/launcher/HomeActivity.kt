@@ -165,7 +165,7 @@ class HomeActivity : Activity() {
         val cx = at[0] + box.icon.width * box.scaleX / 2
         val cy = at[1] + box.icon.height * box.scaleY / 2
         val half = box.icon.width / 2f
-        launch = LaunchOverlay(this, box.iconBitmap, RectF(cx - half, cy - half, cx + half, cy + half)) { t ->
+        launch = LaunchOverlay(this, box.iconBitmap, RecentApps.snapshot(info.componentName), RectF(cx - half, cy - half, cx + half, cy + half)) { t ->
             // Beranda menjauh sedikit di belakang kartu, dan mendekat lagi saat kembali.
             val s = mix(1f, 0.9f, t.coerceIn(0f, 1f))
             content.scaleX = s
@@ -201,6 +201,7 @@ class HomeActivity : Activity() {
         super.onNewIntent(intent)
         closeFolder()
         setEditing(false)
+        PanelService.onHome()
         // Pulang dari aplikasi tetap di halaman yang sama; baru ketukan berikutnya ke halaman pertama.
         if (!returning) pager.currentItem = 0
     }

@@ -16,6 +16,11 @@ object Prefs {
 
     fun lockEnabled(context: Context): Boolean = get(context).getBoolean(LOCK_ENABLED, true)
 
+    const val SWITCHER_ENABLED = "switcher_enabled"
+
+    /** Pemindah aplikasi gaya iOS, menggantikan tampilan recents bawaan. */
+    fun switcherEnabled(context: Context): Boolean = get(context).getBoolean(SWITCHER_ENABLED, true)
+
     fun get(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 

@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 import androidx.dynamicanimation.animation.FloatValueHolder
@@ -27,6 +28,8 @@ fun part(t: Float, from: Float, to: Float): Float = ((t - from) / (to - from)).c
 class LaunchOverlay(
     context: Context,
     private val icon: Bitmap?,
+    /** Potret terakhir aplikasinya; kartu menampilkannya alih-alih warna polos. */
+    private val snapshot: Bitmap?,
     private val from: RectF,
     /** Ikut dipanggil tiap langkah, supaya isi Beranda bisa mengecil bersamaan. */
     private val onStep: (Float) -> Unit
@@ -34,6 +37,7 @@ class LaunchOverlay(
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rect = RectF()
+    private val clip = Path()
     private val dst = RectF()
     private val screenRadius = context.dp(44).toFloat()
     private val back =
@@ -95,6 +99,16 @@ class LaunchOverlay(
         paint.color = back
         paint.alpha = (255 * part(t, 0f, 0.12f)).toInt()
         canvas.drawRoundRect(rect, radius, radius, paint)
+        if (snapshot != null) {
+            canvas.save()
+            clip.rewind()
+            clip.addRoundRect(rect, radius, radius, Path.Direction.CW)
+            canvas.clipPath(clip)
+            dst.set(rect.left, rect.top, rect.right, rect.top + rect.width() * snapshot.height / snapshot.width)
+            paint.alpha = (255 * part(t, 0.05f, 0.4f)).toInt()
+            canvas.drawBitmap(snapshot, null, dst, paint)
+            canvas.restore()
+        }
         if (icon != null && fade > 0f) {
             dst.set(cx - hw, cy - hw, cx + hw, cy + hw)
             paint.alpha = (255 * fade).toInt()

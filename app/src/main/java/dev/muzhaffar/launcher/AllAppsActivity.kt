@@ -119,7 +119,7 @@ class AllAppsActivity : Activity() {
         val half = box.icon.width / 2f
         val cx = at[0] + half * box.scaleX
         val cy = at[1] + half * box.scaleY
-        val card = LaunchOverlay(this, box.iconBitmap, RectF(cx - half, cy - half, cx + half, cy + half)) {}
+        val card = LaunchOverlay(this, box.iconBitmap, RecentApps.snapshot(info.componentName), RectF(cx - half, cy - half, cx + half, cy + half)) {}
         addContentView(card, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         card.open {
             if (!launchApp(this, info, box)) finish()

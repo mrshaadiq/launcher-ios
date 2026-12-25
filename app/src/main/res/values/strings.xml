@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="panel_service_desc">Membuka pusat kontrol Beranda saat tepi atas layar digeser ke bawah, dan menampilkan layar kunci Beranda. Saat panel dibuka, satu potret layar diambil untuk latar buram; potret hanya ada di memori, tidak disimpan dan tidak dikirim ke mana pun.</string>
+    <string name="panel_service_desc">Membuka pusat kontrol Beranda saat tepi atas layar digeser ke bawah, dan menampilkan layar kunci Beranda. Saat panel dibuka, satu potret layar diambil untuk latar buram. Kalau pemindah aplikasi dinyalakan, Beranda juga mencatat aplikasi yang baru dibuka dan memotret layarnya untuk kartu. Semua potret hanya ada di memori, tidak disimpan dan tidak dikirim ke mana pun.</string>
 </resources>
