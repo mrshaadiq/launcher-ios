@@ -62,6 +62,12 @@ class HomeActivity : Activity() {
             startActivity(Intent(this, AllAppsActivity::class.java))
         }
 
+        // Latar gelap bergradasi sebagai pengganti wallpaper, supaya kaca di ikon terlihat.
+        findViewById<View>(R.id.root).background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.rgb(20, 36, 60), Color.rgb(8, 12, 22))
+        )
+
         widgetBox = findViewById(R.id.widgets)
         widgetHost = AppWidgetHost(this, WIDGET_HOST_ID)
         findViewById<Button>(R.id.btn_add_widget).setOnClickListener { pickWidget() }
@@ -199,9 +205,19 @@ class HomeActivity : Activity() {
             return box
         }
 
-        val icon = ImageView(this)
+        val icon = ImageView(this).apply {
+            // Kotak kaca tipis di belakang ikon: isi transparan, tepi putih halus.
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = iconPx * 0.24f
+                setColor(Color.argb(40, 255, 255, 255))
+                setStroke(dp(1), Color.argb(60, 255, 255, 255))
+            }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
         val label = TextView(this).apply {
             setTextColor(Color.WHITE)
+            setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), Color.argb(160, 0, 0, 0))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
