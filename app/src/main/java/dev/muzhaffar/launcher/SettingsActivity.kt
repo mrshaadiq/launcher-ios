@@ -40,6 +40,8 @@ class SettingsActivity : Activity() {
 
     private companion object {
         const val REQ_WALLPAPER = 1
+        const val REQ_TONE = 2
+        const val REQ_BLUETOOTH = 3
         const val PAGE = "page"
     }
 
@@ -64,8 +66,12 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        updates.forEach { it() }
+        refresh()
+        // Wi-Fi dan Bluetooth baru melapor sesaat setelah lembar sistem ditutup.
+        list.postDelayed({ refresh() }, 1200)
     }
+
+    private fun refresh() = updates.toList().forEach { it() }
 
     // ---- Kerangka halaman ----
 
@@ -181,7 +187,7 @@ class SettingsActivity : Activity() {
             dividerDrawable = InsetDrawable(GradientDrawable().apply {
                 setColor(look.line)
                 setSize(0, 1)
-            }, dp(if (group.rows.any { it.icon != 0 }) 60 else 16), 0, dp(16), 0)
+            }, dp(if (group.rows.any { it.icon != 0 || it.image != null }) 60 else 16), 0, dp(16), 0)
         }
         group.rows.forEach { card.addView(rowView(it)) }
         list.addView(card, spaced(if (group.footer == null) 20 else 7))
@@ -207,6 +213,9 @@ class SettingsActivity : Activity() {
         if (row.icon != 0) line.addView(ImageView(this).apply {
             setImageDrawable(settingIcon(row.icon, row.color, dp(30)))
         }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(14) })
+        row.image?.let { load ->
+            line.addView(ImageView(this).apply { setImageBitmap(load()) }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(14) })
+        }
         val label = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(text(row.title, 17f, if (row.button) Tokens.BLUE else look.text))
@@ -232,15 +241,31 @@ class SettingsActivity : Activity() {
                 switch.isChecked = row.isOn.invoke()
                 reading = false
             }
-            switch.setOnCheckedChangeListener { _, on -> if (!reading) row.onToggle?.invoke(on) }
+            switch.setOnCheckedChangeListener { _, on -> if (!reading) {
+                    row.onToggle?.invoke(on)
+                    // Kalau Android menolak atau minta konfirmasi, saklar kembali ke keadaan sebenarnya.
+                    switch.postDelayed({ refresh() }, 450)
+                }
+            }
             line.addView(switch)
         } else if (row.onClick != null) {
-            if (!row.button) line.addView(ImageView(this).apply {
+            row.chosen?.let { chosen ->
+                val check = ImageView(this).apply {
+                    setImageResource(R.drawable.ic_check)
+                    setColorFilter(Tokens.BLUE)
+                }
+                line.addView(check, LinearLayout.LayoutParams(dp(20), dp(20)))
+                updates += { check.visibility = if (chosen()) View.VISIBLE else View.INVISIBLE }
+            }
+            if (!row.button && row.chosen == null) line.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ic_chevron)
                 setColorFilter(look.chevron)
             }, LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginStart = dp(8) })
             line.background = rowPress(look.pressed)
-            line.setOnClickListener { row.onClick.invoke() }
+            line.setOnClickListener {
+                row.onClick.invoke()
+                if (row.chosen != null) refresh()
+            }
         }
         return line
     }
@@ -300,6 +325,12 @@ class SettingsActivity : Activity() {
         return pill
     }
 
+    /** Semua baris dari semua halaman, dikumpulkan sekali saat mulai mencari. Daftar app cukup dari satu halaman. */
+    private val index by lazy {
+        SettingPage.entries.filter { it != SettingPage.APPNOTIF }
+            .flatMap { p -> content.of(p).flatMap { it.rows }.map { p to it } }
+    }
+
     /** Mencari di semua halaman. Baris saklar atau slider membuka halamannya. */
     private fun search(query: String) {
         if (query.isEmpty()) {
@@ -307,14 +338,15 @@ class SettingsActivity : Activity() {
             return
         }
         val found = LinkedHashMap<String, SettingRow>()
-        for (p in SettingPage.entries) for (group in content.of(p)) for (row in group.rows) {
+        for ((p, row) in index) {
             if (!row.title.contains(query, ignoreCase = true) || row.title in found) continue
             val inside = p != SettingPage.ROOT
             found[row.title] = SettingRow(
                 row.title,
-                if (row.icon != 0) row.icon else p.icon.takeIf { it != 0 } ?: R.drawable.ic_set_info,
+                if (row.image != null) 0 else if (row.icon != 0) row.icon else p.icon.takeIf { it != 0 } ?: R.drawable.ic_set_info,
                 if (row.icon != 0) row.color else p.color.takeIf { it != 0 } ?: SettingColors.GRAY,
                 detail = if (inside) p.title else null,
+                image = row.image,
                 onClick = if (inside && (row.onClick == null || row.button)) ({ push(p) }) else row.onClick
             )
         }
@@ -388,15 +420,74 @@ class SettingsActivity : Activity() {
         fill(content.of(page))
     }
 
+    /** Judul, keterangan, dan batang isi, seperti kepala halaman Baterai dan Penyimpanan. */
+    fun meter(title: String, about: String, fraction: Float, color: Int): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(18))
+        val head = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(text(title, 20f).apply { typeface = Tokens.semibold(context) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(text(about, 14f, look.second))
+        addView(head)
+        val bar = LinearLayout(context).apply {
+            background = GradientDrawable().apply {
+                setColor(look.fill)
+                cornerRadius = dp(6).toFloat()
+            }
+            clipToOutline = true
+        }
+        bar.addView(View(context).apply { setBackgroundColor(color) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, fraction.coerceIn(0f, 1f)))
+        bar.addView(View(context), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - fraction.coerceIn(0f, 1f)))
+        addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)).apply { topMargin = dp(12) })
+    }
+
+    fun volumeSlider(stream: Int): View {
+        val audio = getSystemService(android.media.AudioManager::class.java)
+        return slider(R.drawable.ic_cc_volume, audio.getStreamMaxVolume(stream), audio.getStreamVolume(stream)) { value ->
+            // Nada dering tidak boleh dibisukan tanpa izin Jangan Ganggu.
+            runCatching { audio.setStreamVolume(stream, maxOf(value, audio.getStreamMinVolume(stream)), 0) }.isSuccess
+        }
+    }
+
+    fun pickRingtone(type: Int) {
+        if (!allowWrite()) return
+        toneType = type
+        val now = android.media.RingtoneManager.getActualDefaultRingtoneUri(this, type)
+        runCatching {
+            startActivityForResult(Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
+                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, type)
+                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, now), REQ_TONE)
+        }.onFailure { toast("Pemilih nada tidak tersedia di HP ini") }
+    }
+
+    private var toneType = 0
+
+    /** True kalau Beranda boleh mengubah setelan sistem; kalau belum, layar izinnya dibuka. */
+    fun allowWrite(): Boolean {
+        if (Settings.System.canWrite(this)) return true
+        openFirst(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+        return false
+    }
+
+    fun bluetoothAllowed() =
+        checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    fun withBluetooth(action: () -> Unit) {
+        if (bluetoothAllowed()) action()
+        else requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), REQ_BLUETOOTH)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
+        if (requestCode == REQ_BLUETOOTH && bluetoothAllowed()) fill(content.of(page))
+    }
+
     fun brightnessSlider(): View = slider(
         R.drawable.ic_cc_sun, 255, Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
     ) { value ->
-        if (Settings.System.canWrite(this)) {
+        if (allowWrite()) {
             Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
             Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, maxOf(1, value))
             true
         } else {
-            openFirst(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
             false
         }
     }
@@ -483,6 +574,12 @@ class SettingsActivity : Activity() {
     @Deprecated("Dipakai untuk pemilih foto")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_TONE && resultCode == RESULT_OK && data != null) {
+            @Suppress("DEPRECATION")
+            val tone = data.getParcelableExtra<Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            runCatching { android.media.RingtoneManager.setActualDefaultRingtoneUri(this, toneType, tone) }
+            return
+        }
         val uri = data?.data
         if (requestCode != REQ_WALLPAPER || resultCode != RESULT_OK || uri == null) return
         toast("Memasang wallpaper…")

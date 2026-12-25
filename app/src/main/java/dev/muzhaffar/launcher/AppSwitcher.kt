@@ -124,7 +124,7 @@ class AppSwitcher(
             setPadding(context.dp(10), 0, 0, context.dp(8))
         }
         val size = context.dp(28)
-        card.icon.setImageBitmap(iconOf(card.app, size))
+        card.icon.setImageBitmap(homeIcon(context, card.app.component, size))
         head.addView(card.icon, LinearLayout.LayoutParams(size, size).apply { marginEnd = context.dp(9) })
         card.label.apply {
             text = card.app.label
@@ -153,24 +153,13 @@ class AppSwitcher(
         } else {
             // Aplikasi yang melarang potret layar: cukup ikonnya di tengah.
             val big = context.dp(76)
-            card.image.setImageBitmap(iconOf(card.app, big))
+            card.image.setImageBitmap(homeIcon(context, card.app.component, big))
             frame.addView(card.image, LayoutParams(big, big, Gravity.CENTER))
         }
         card.holder.clipChildren = false
         card.holder.clipToPadding = false
         card.holder.addView(frame, LinearLayout.LayoutParams(cardW, cardH))
         return card.holder
-    }
-
-    /** Ikon yang sama dengan di Beranda. */
-    private fun iconOf(app: RecentApp, size: Int): Bitmap? {
-        val id = app.component.flattenToString()
-        val role = SystemIcons.roleOf(context, id)
-        val own = app.component.packageName == context.packageName
-        return AppIcons.get("kartu:" + SystemIcons.cacheKey(role, id), size, bleed = own || role != null) {
-            if (role != null) SystemIcons.drawable(context, role)
-            else runCatching { context.packageManager.getActivityIcon(app.component) }.getOrNull()
-        }
     }
 
     private fun spring(stiffness: Float, damping: Float, onStep: (Float) -> Unit) = SpringAnimation(FloatValueHolder(0f)).apply {

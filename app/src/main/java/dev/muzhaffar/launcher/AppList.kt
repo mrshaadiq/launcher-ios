@@ -37,3 +37,14 @@ fun launchApp(context: Context, info: LauncherActivityInfo, from: android.view.V
 }
 
 fun componentOf(id: String): ComponentName? = ComponentName.unflattenFromString(id)
+
+/** Ikon yang sama dengan di Beranda, untuk layar lain seperti pemindah app dan Pengaturan. */
+fun homeIcon(context: Context, component: ComponentName, size: Int): android.graphics.Bitmap? {
+    val id = component.flattenToString()
+    val role = SystemIcons.roleOf(context, id)
+    val own = component.packageName == context.packageName
+    return AppIcons.get("kartu:" + SystemIcons.cacheKey(role, id), size, bleed = own || role != null) {
+        if (role != null) SystemIcons.drawable(context, role)
+        else runCatching { context.packageManager.getActivityIcon(component) }.getOrNull()
+    }
+}
