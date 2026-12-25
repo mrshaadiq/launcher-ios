@@ -4,15 +4,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** Widget yang terpasang di home: id widget, provider, dan tinggi (dp). Disimpan di widgets.json. */
-data class PlacedWidget(val id: Int, val provider: String, val heightDp: Int)
+/**
+ * Widget di halaman pertama: id, provider ("builtin:..." untuk jam dan kalender sendiri),
+ * dan tinggi dalam baris grid. Disimpan di widgets.json.
+ */
+data class PlacedWidget(val id: Int, val provider: String, val rows: Int)
 
 object WidgetStore {
 
     fun save(file: File, widgets: List<PlacedWidget>) {
         val arr = JSONArray()
         for (w in widgets) {
-            arr.put(JSONObject().put("id", w.id).put("provider", w.provider).put("h", w.heightDp))
+            arr.put(JSONObject().put("id", w.id).put("provider", w.provider).put("rows", w.rows))
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(arr.toString())
@@ -29,7 +32,7 @@ object WidgetStore {
             val arr = JSONArray(file.readText())
             (0 until arr.length()).map {
                 val o = arr.getJSONObject(it)
-                PlacedWidget(o.getInt("id"), o.getString("provider"), o.getInt("h"))
+                PlacedWidget(o.getInt("id"), o.getString("provider"), o.optInt("rows", 1))
             }
         } catch (e: Exception) {
             emptyList()

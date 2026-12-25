@@ -2,291 +2,312 @@ package dev.muzhaffar.launcher
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.appwidget.AppWidgetHost
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProviderInfo
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.LauncherActivityInfo
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.util.TypedValue
-import android.view.Gravity
+import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.DragEvent
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.GridLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import java.io.File
+import kotlin.math.abs
 
 class HomeActivity : Activity() {
 
-    companion object {
-        /** Id host widget. Dipakai untuk semua widget di home ini. */
-        private const val WIDGET_HOST_ID = 1024
-        private const val REQ_PICK_WIDGET = 1
-        private const val REQ_BIND_WIDGET = 2
-    }
-
+    private lateinit var root: FrameLayout
     private lateinit var pager: ViewPager2
     private lateinit var dockRow: LinearLayout
-    private lateinit var widgetHost: AppWidgetHost
-    private lateinit var widgetBox: LinearLayout
-    private val widgetFile by lazy { File(filesDir, "widgets.json") }
+    private lateinit var dots: TextView
+    private lateinit var done: TextView
+    private lateinit var edges: List<View>
+    private lateinit var widgets: Widgets
+
     private var installed: Map<String, LauncherActivityInfo> = emptyMap()
     private var model: HomeModel = HomeModel.empty()
     private val file by lazy { File(filesDir, "home.json") }
-    private val iconPx by lazy { dp(60) }
 
-    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+    private var editing = false
+    private var dragging = false
+    private var folder: FolderOverlay? = null
+    private var lastFlip = 0L
+    private var downX = 0f
+    private var downY = 0f
+    private var swipeDone = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
-
+        root = findViewById(R.id.root)
         pager = findViewById(R.id.pager)
         dockRow = findViewById(R.id.dock)
-        pager.adapter = PageAdapter()
-
-        // Jarak dari status bar dan navigasi dihitung dari inset sistem, bukan fitsSystemWindows.
-        findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars())
-            v.setPadding(0, bars.top, 0, bars.bottom)
-            insets
-        }
-
-        findViewById<Button>(R.id.btn_all_apps).setOnClickListener {
-            startActivity(Intent(this, AllAppsActivity::class.java))
-        }
+        dots = findViewById(R.id.dots)
+        done = findViewById(R.id.done)
+        edges = listOf(findViewById(R.id.edge_left), findViewById(R.id.edge_right))
+        widgets = Widgets(this) { refresh() }
 
         // Wallpaper digambar sampai ke balik status bar dan navigasi.
         window.setDecorFitsSystemWindows(false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
+        findViewById<View>(R.id.content).setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            v.setPadding(0, bars.top, 0, bars.bottom)
+            insets
+        }
+
+        pager.adapter = PageAdapter()
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
                 GlassDrawable.invalidateTree(pager)
             }
+            override fun onPageSelected(position: Int) = updateDots()
         })
-        dockRow.background = GlassDrawable(dockRow, dp(28).toFloat())
 
-        widgetBox = findViewById(R.id.widgets)
-        widgetHost = AppWidgetHost(this, WIDGET_HOST_ID)
-        findViewById<Button>(R.id.btn_add_widget).setOnClickListener { pickWidget() }
+        done.setOnClickListener { setEditing(false) }
+        edges.forEachIndexed { i, edge -> edge.setOnDragListener { _, e -> onEdgeDrag(e, if (i == 0) -1 else 1) } }
     }
 
     override fun onStart() {
         super.onStart()
-        widgetHost.startListening()
+        widgets.host.startListening()
     }
 
     override fun onStop() {
-        widgetHost.stopListening()
+        widgets.host.stopListening()
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        findViewById<View>(R.id.root).background =
-            android.graphics.drawable.BitmapDrawable(resources, Wallpaper.sharp(this))
-        dockRow.background = GlassDrawable(dockRow, dp(28).toFloat())
+        root.background = BitmapDrawable(resources, Wallpaper.sharp(this))
+        dockRow.background = GlassDrawable(dockRow, dp(30).toFloat())
+        dots.background = GlassDrawable(dots, dp(10).toFloat())
+        done.background = GlassDrawable(done, dp(16).toFloat())
         refresh()
-        renderWidgets()
     }
 
-    // ---- Widget ----
-
-    /** Membuka pemilih widget bawaan Android. Hasilnya diproses di onActivityResult. */
-    private fun pickWidget() {
-        val id = widgetHost.allocateAppWidgetId()
-        val pick = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-        startActivityForResult(pick, REQ_PICK_WIDGET)
+    /** Tombol home saat launcher sudah tampil: tutup folder, keluar mode atur, balik ke halaman pertama. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        closeFolder()
+        setEditing(false)
+        pager.currentItem = 0
     }
 
-    @Deprecated("Dipakai untuk pemilih dan bind widget")
+    @Deprecated("Back tidak boleh menutup home")
+    override fun onBackPressed() {
+        when {
+            folder != null -> closeFolder()
+            editing -> setEditing(false)
+            else -> pager.currentItem = 0
+        }
+    }
+
+    @Deprecated("Dipakai pemilih widget")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
-        if (id == -1) return
+        widgets.onResult(requestCode, resultCode, data)
+    }
 
-        when (requestCode) {
-            REQ_PICK_WIDGET -> {
-                if (resultCode != RESULT_OK) {
-                    widgetHost.deleteAppWidgetId(id)
-                    return
-                }
-                val manager = AppWidgetManager.getInstance(this)
-                val info = manager.getAppWidgetInfo(id) ?: run {
-                    widgetHost.deleteAppWidgetId(id)
-                    return
-                }
-                if (manager.bindAppWidgetIdIfAllowed(id, info.provider)) {
-                    saveWidget(id, info)
-                } else {
-                    // Izin bind belum ada: minta ke pengguna lewat layar bawaan.
-                    val bind = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
-                    startActivityForResult(bind, REQ_BIND_WIDGET)
-                }
+    /** Geser ke bawah di halaman ikon membuka pencarian. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.rawX
+                downY = e.rawY
+                swipeDone = false
             }
-            REQ_BIND_WIDGET -> {
-                if (resultCode == RESULT_OK) {
-                    val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)
-                    if (info != null) saveWidget(id, info) else widgetHost.deleteAppWidgetId(id)
-                } else {
-                    widgetHost.deleteAppWidgetId(id)
+            MotionEvent.ACTION_MOVE -> {
+                val dy = e.rawY - downY
+                val onIcons = folder == null && !editing && !dragging && pager.currentItem < model.pages.size
+                if (!swipeDone && onIcons && dy > dp(90) && dy > abs(e.rawX - downX) * 2 && downY < dockRow.top) {
+                    swipeDone = true
+                    // Batalkan sentuhan di ikon supaya tidak ikut terbuka.
+                    val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                    startActivity(Intent(this, AllAppsActivity::class.java))
+                    return true
                 }
             }
         }
-    }
-
-    private fun saveWidget(id: Int, info: AppWidgetProviderInfo) {
-        // minHeight dari AppWidgetProviderInfo sudah dalam dp.
-        val h = maxOf(80, info.minHeight)
-        val list = WidgetStore.load(widgetFile) + PlacedWidget(id, info.provider.flattenToString(), h)
-        WidgetStore.save(widgetFile, list)
-        renderWidgets()
-    }
-
-    /** Menampilkan widget yang tersimpan di atas halaman. Widget yang sudah hilang dibuang. */
-    private fun renderWidgets() {
-        widgetBox.removeAllViews()
-        val manager = AppWidgetManager.getInstance(this)
-        val saved = WidgetStore.load(widgetFile)
-        val kept = saved.filter { manager.getAppWidgetInfo(it.id) != null }
-        if (kept.size != saved.size) WidgetStore.save(widgetFile, kept)
-
-        for (w in kept) {
-            val info = manager.getAppWidgetInfo(w.id) ?: continue
-            val view = widgetHost.createView(this, w.id, info)
-            view.setOnLongClickListener {
-                AlertDialog.Builder(this)
-                    .setTitle("Widget")
-                    .setItems(arrayOf("Hapus dari home")) { _, _ -> removeWidget(w.id) }
-                    .show()
-                true
-            }
-            widgetBox.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(w.heightDp)).apply {
-                bottomMargin = dp(8)
-            })
-        }
-    }
-
-    private fun removeWidget(id: Int) {
-        WidgetStore.save(widgetFile, WidgetStore.load(widgetFile).filter { it.id != id })
-        widgetHost.deleteAppWidgetId(id)
-        renderWidgets()
+        return if (swipeDone) true else super.dispatchTouchEvent(e)
     }
 
     private fun refresh() {
         installed = loadInstalled(this)
         val saved = HomeStore.load(file) ?: HomeModel.empty()
-        model = syncHome(saved, installed.keys)
+        model = syncHome(saved.reserveRows(widgets.rows()), installed.keys)
         HomeStore.save(file, model)
+        redraw()
+    }
+
+    private fun apply(next: HomeModel) {
+        model = next
+        HomeStore.save(file, model)
+        redraw()
+    }
+
+    private fun redraw() {
         renderDock()
         pager.adapter?.notifyDataSetChanged()
+        updateDots()
+    }
+
+    private fun updateDots() {
+        val count = model.pages.size + 1
+        dots.text = (0 until count).joinToString("  ") { if (it == pager.currentItem) "●" else "○" }
     }
 
     private fun renderDock() {
         dockRow.removeAllViews()
-        for (id in model.dock) {
+        model.dock.forEachIndexed { i, id ->
             dockRow.addView(
-                cell(id?.let { Slot.App(it) }),
+                cell(id?.let { Slot.App(it) }, Pos.Dock(i)),
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             )
         }
     }
 
-    /** Satu kotak di grid atau dock. slot null = kotak kosong. */
-    private fun cell(slot: Slot?): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
+    // ---- Ikon, seret, dan folder ----
+
+    private fun cell(slot: Slot?, pos: Pos): IconCell {
+        val box = IconCell(this)
+        box.show(slot, installed)
+        box.setOnDragListener { v, e -> onCellDrag(v as IconCell, pos, e) }
         if (slot == null) {
-            box.visibility = View.INVISIBLE
-            box.addView(View(this), LinearLayout.LayoutParams(iconPx, iconPx))
+            box.setOnLongClickListener { homeMenu(); true }
             return box
         }
-
-        val icon = ImageView(this).apply {
-            background = GlassDrawable(this, iconPx * 0.24f)
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-        }
-        val label = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), Color.argb(160, 0, 0, 0))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-
-        when (slot) {
-            is Slot.App -> {
-                val info = installed[slot.id]
-                icon.setImageBitmap(AppIcons.get(slot.id, iconPx) {
-                    info?.getIcon(resources.displayMetrics.densityDpi)
-                })
-                label.text = info?.label?.toString() ?: "(dicopot)"
-                box.setOnClickListener { info?.let { launchApp(this, it) } }
-                box.setOnLongClickListener {
-                    showAppMenu(slot.id, label.text.toString())
-                    true
-                }
-            }
-            is Slot.Folder -> {
-                icon.setImageDrawable(folderDrawable())
-                label.text = slot.name
-                box.setOnClickListener { showFolder(slot) }
+        box.pressable()
+        if (editing) box.jiggle()
+        box.setOnClickListener {
+            when (slot) {
+                is Slot.App -> if (!editing) installed[slot.id]?.let { launchApp(this, it, box) }
+                is Slot.Folder -> openFolder(slot, pos as Pos.Grid)
+                Slot.Blocked -> {}
             }
         }
-
-        box.addView(icon, LinearLayout.LayoutParams(iconPx, iconPx))
-        box.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(4)
-        })
+        box.setOnLongClickListener {
+            box.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            box.startDragAndDrop(ClipData.newPlainText("", ""), View.DragShadowBuilder(box.icon), pos, 0)
+            true
+        }
         return box
     }
 
-    private fun folderDrawable(): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = iconPx * 0.22f
-        setColor(Color.argb(90, 255, 255, 255))
-    }
-
-    /** Satu halaman: 6 baris, masing-masing 4 kotak sama lebar. */
-    private fun pageView(index: Int): LinearLayout {
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val page = model.pages.getOrNull(index).orEmpty()
-        for (row in 0 until HomeModel.ROWS) {
-            val rowView = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (col in 0 until HomeModel.COLUMNS) {
-                val i = row * HomeModel.COLUMNS + col
-                rowView.addView(
-                    cell(page.getOrNull(i)),
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        gravity = Gravity.CENTER
-                    }
-                )
+    private fun onCellDrag(box: IconCell, pos: Pos, e: DragEvent): Boolean {
+        when (e.action) {
+            DragEvent.ACTION_DRAG_STARTED -> {
+                if (!dragging) {
+                    dragging = true
+                    edges.forEach { it.visibility = View.VISIBLE }
+                }
             }
-            column.addView(
-                rowView,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            )
+            DragEvent.ACTION_DRAG_ENTERED -> box.icon.alpha = 0.5f
+            DragEvent.ACTION_DRAG_EXITED -> box.icon.alpha = 1f
+            DragEvent.ACTION_DROP -> {
+                box.icon.alpha = 1f
+                val from = e.localState as Pos
+                if (from == pos) {
+                    // Ditahan lalu dilepas di tempat: tampilkan menu.
+                    box.post { iconMenu(pos) }
+                } else {
+                    // Tepat di tengah ikon = gabung jadi folder, di pinggir = tukar.
+                    val center = abs(e.x - box.width / 2f) < box.icon.width * 0.3f
+                    val next = model.move(from, pos, merge = center)
+                    box.post {
+                        setEditing(true, redraw = false)
+                        apply(next)
+                    }
+                }
+            }
+            DragEvent.ACTION_DRAG_ENDED -> {
+                box.icon.alpha = 1f
+                if (dragging) {
+                    dragging = false
+                    box.post { edges.forEach { it.visibility = View.GONE } }
+                }
+            }
         }
-        return column
+        return true
     }
 
-    private fun showAppMenu(id: String, label: String) {
-        AlertDialog.Builder(this)
-            .setTitle(label)
-            .setItems(arrayOf("Hapus dari home")) { _, _ -> removeFromHome(id) }
-            .show()
+    /** Menyeret ke tepi layar pindah halaman; di halaman terakhir, tepi kanan membuat halaman baru. */
+    private fun onEdgeDrag(e: DragEvent, direction: Int): Boolean {
+        if (e.action == DragEvent.ACTION_DRAG_LOCATION || e.action == DragEvent.ACTION_DRAG_ENTERED) {
+            val now = System.currentTimeMillis()
+            if (now - lastFlip > 800) {
+                lastFlip = now
+                val target = pager.currentItem + direction
+                if (target == model.pages.size && model.pages.last().any { it != null }) {
+                    model = model.copy(pages = model.pages + listOf(List(HomeModel.PER_PAGE) { null }))
+                    pager.adapter?.notifyDataSetChanged()
+                    updateDots()
+                }
+                if (target in 0 until model.pages.size) pager.currentItem = target
+            }
+        }
+        return true
+    }
+
+    private fun setEditing(value: Boolean, redraw: Boolean = true) {
+        if (editing == value) return
+        editing = value
+        done.visibility = if (value) View.VISIBLE else View.GONE
+        if (redraw) apply(syncHome(model, installed.keys))
+    }
+
+    private fun iconMenu(pos: Pos) {
+        val slot = model.slotAt(pos) ?: return
+        val title = when (slot) {
+            is Slot.App -> installed[slot.id]?.label?.toString() ?: "Aplikasi"
+            is Slot.Folder -> slot.name
+            Slot.Blocked -> return
+        }
+        val actions = buildList {
+            add("Atur ikon")
+            if (slot is Slot.App) {
+                add("Info aplikasi")
+                add("Hapus dari home")
+            }
+        }
+        AlertDialog.Builder(this).setTitle(title).setItems(actions.toTypedArray()) { _, which ->
+            when (actions[which]) {
+                "Atur ikon" -> setEditing(true)
+                "Info aplikasi" -> appInfo((slot as Slot.App).id)
+                "Hapus dari home" -> removeFromHome((slot as Slot.App).id)
+            }
+        }.show()
+    }
+
+    private fun appInfo(id: String) {
+        val pkg = componentOf(id)?.packageName ?: return
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+    }
+
+    private fun homeMenu() {
+        val actions = arrayOf("Tambah widget", "Atur ikon", "Pengaturan")
+        AlertDialog.Builder(this).setItems(actions) { _, which ->
+            when (which) {
+                0 -> widgets.showAdd()
+                1 -> setEditing(true)
+                2 -> startActivity(Intent(this, SettingsActivity::class.java))
+            }
+        }.show()
     }
 
     /** Mencopot dari home saja. Aplikasinya tetap terpasang dan ada di Semua aplikasi. */
@@ -296,46 +317,117 @@ class HomeActivity : Activity() {
                 when (slot) {
                     is Slot.App -> if (slot.id == id) null else slot
                     is Slot.Folder -> {
-                        val rest = slot.ids.filter { it != id }
-                        when {
-                            rest.isEmpty() -> null
-                            rest.size == 1 -> Slot.App(rest[0])
-                            else -> Slot.Folder(slot.name, rest)
+                        val rest = slot.ids - id
+                        when (rest.size) {
+                            0 -> null
+                            1 -> Slot.App(rest[0])
+                            else -> slot.copy(ids = rest)
                         }
                     }
-                    null -> null
+                    else -> slot
                 }
             }
         }
         val dock = model.dock.map { if (it == id) null else it }
-        model = model.copy(pages = pages, dock = dock, hidden = model.hidden + id)
-        HomeStore.save(file, model)
-        renderDock()
-        pager.adapter?.notifyDataSetChanged()
+        apply(model.copy(pages = pages, dock = dock, hidden = model.hidden + id))
     }
 
-    private fun showFolder(folder: Slot.Folder) {
-        val labels = folder.ids.map { installed[it]?.label?.toString() ?: it }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(folder.name)
-            .setItems(labels) { _, which ->
-                installed[folder.ids[which]]?.let { launchApp(this, it) }
+    private fun openFolder(slot: Slot.Folder, pos: Pos.Grid) {
+        closeFolder()
+        folder = FolderOverlay(
+            this, slot, installed,
+            onRename = { name -> if (model.slotAt(pos) is Slot.Folder) apply(model.renameFolder(pos, name)) },
+            onHold = { id ->
+                val actions = arrayOf("Keluarkan dari folder", "Hapus dari home")
+                AlertDialog.Builder(this).setItems(actions) { _, which ->
+                    closeFolder()
+                    if (which == 0) apply(model.takeOutOfFolder(pos, id)) else removeFromHome(id)
+                }.show()
+            },
+            onClose = { closeFolder() }
+        ).also { root.addView(it) }
+    }
+
+    private fun closeFolder() {
+        val open = folder ?: return
+        folder = null
+        open.clearFocus()
+        root.removeView(open)
+    }
+
+    // ---- Halaman ----
+
+    private fun gridPage(index: Int, height: Int): View {
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val page = model.pages[index]
+        val rowHeight = height / HomeModel.ROWS
+        var first = 0
+        if (index == 0) {
+            first = page.takeWhile { it == Slot.Blocked }.size / HomeModel.COLUMNS
+            if (first > 0) {
+                column.addView(
+                    widgets.area(rowHeight),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, first * rowHeight)
+                )
             }
-            .show()
+        }
+        for (row in first until HomeModel.ROWS) {
+            val rowView = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (col in 0 until HomeModel.COLUMNS) {
+                val i = row * HomeModel.COLUMNS + col
+                rowView.addView(
+                    cell(page.getOrNull(i), Pos.Grid(index, i)),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                )
+            }
+            column.addView(rowView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeight))
+        }
+        return column
     }
 
-    private fun dp(v: Int): Int =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
+    /** Halaman paling kanan: semua aplikasi urut abjad. */
+    private fun libraryPage(): View = RecyclerView(this).apply {
+        val ids = installed.keys.toList()
+        layoutManager = GridLayoutManager(this@HomeActivity, HomeModel.COLUMNS)
+        clipToPadding = false
+        adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount() = ids.size
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val box = IconCell(this@HomeActivity).apply {
+                    layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(100))
+                }
+                return object : RecyclerView.ViewHolder(box) {}
+            }
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val box = holder.itemView as IconCell
+                val id = ids[position]
+                box.show(Slot.App(id), installed)
+                box.pressable()
+                box.setOnClickListener { installed[id]?.let { launchApp(this@HomeActivity, it, box) } }
+                box.setOnLongClickListener {
+                    AlertDialog.Builder(this@HomeActivity).setItems(arrayOf("Tambahkan ke home", "Info aplikasi")) { _, which ->
+                        if (which == 0) apply(syncHome(model.copy(hidden = model.hidden - id), installed.keys))
+                        else appInfo(id)
+                    }.show()
+                    true
+                }
+            }
+        }
+        addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) =
+                GlassDrawable.invalidateTree(recyclerView)
+        })
+    }
 
     private inner class PageAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        override fun getItemCount(): Int = model.pages.size
+        override fun getItemCount(): Int = model.pages.size + 1
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val frame = FrameLayout(parent.context).apply {
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                setPadding(dp(12), dp(24), dp(12), dp(8))
+                setPadding(dp(12), dp(16), dp(12), dp(4))
             }
             return object : RecyclerView.ViewHolder(frame) {}
         }
@@ -343,10 +435,17 @@ class HomeActivity : Activity() {
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val frame = holder.itemView as FrameLayout
             frame.removeAllViews()
-            frame.addView(
-                pageView(position),
-                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            )
+            if (position >= model.pages.size) {
+                frame.addView(libraryPage())
+                return
+            }
+            // Tinggi baris baru diketahui setelah halaman diukur.
+            val height = pager.height - frame.paddingTop - frame.paddingBottom
+            if (height > 0) {
+                frame.addView(gridPage(position, height))
+            } else {
+                pager.post { notifyDataSetChanged() }
+            }
         }
     }
 }

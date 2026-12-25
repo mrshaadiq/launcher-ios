@@ -43,7 +43,14 @@
 
         <activity
             android:name=".SettingsActivity"
-            android:exported="false" />
+            android:exported="true"
+            android:icon="@drawable/ic_settings"
+            android:label="Pengaturan Beranda">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".PanelService"

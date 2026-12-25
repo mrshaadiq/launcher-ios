@@ -7,6 +7,9 @@ sealed class Slot {
 
     /** Folder berisi beberapa aplikasi. */
     data class Folder(val name: String, val ids: List<String>) : Slot()
+
+    /** Kotak yang tertutup widget. */
+    object Blocked : Slot()
 }
 
 /**
@@ -45,6 +48,7 @@ fun syncHome(model: HomeModel, installed: Set<String>): HomeModel {
         page.map { slot ->
             when (slot) {
                 null -> null
+                Slot.Blocked -> slot
                 is Slot.App -> if (slot.id in installed && present.add(slot.id)) slot else null
                 is Slot.Folder -> {
                     val kept = slot.ids.filter { it in installed && present.add(it) }

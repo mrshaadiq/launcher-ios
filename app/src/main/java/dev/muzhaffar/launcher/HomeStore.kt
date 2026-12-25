@@ -17,6 +17,7 @@ object HomeStore {
                 arr.put(
                     when (slot) {
                         null -> JSONObject.NULL
+                        Slot.Blocked -> JSONObject().put("t", "blocked")
                         is Slot.App -> JSONObject().put("t", "app").put("id", slot.id)
                         is Slot.Folder -> JSONObject()
                             .put("t", "folder")
@@ -71,6 +72,7 @@ object HomeStore {
         val o = arr.getJSONObject(i)
         return when (o.getString("t")) {
             "app" -> Slot.App(o.getString("id"))
+            "blocked" -> Slot.Blocked
             "folder" -> {
                 val ids = o.getJSONArray("ids")
                 Slot.Folder(o.getString("name"), (0 until ids.length()).map { ids.getString(it) })
