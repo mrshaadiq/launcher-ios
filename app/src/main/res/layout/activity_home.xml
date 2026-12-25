@@ -5,6 +5,14 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <LinearLayout
+        android:id="@+id/widgets"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp" />
+
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/pager"
         android:layout_width="match_parent"
@@ -22,11 +30,24 @@
         android:paddingTop="8dp"
         android:paddingBottom="8dp" />
 
-    <Button
-        android:id="@+id/btn_all_apps"
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:text="Semua aplikasi" />
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btn_all_apps"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Semua aplikasi" />
+
+        <Button
+            android:id="@+id/btn_add_widget"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Tambah widget" />
+
+    </LinearLayout>
 
 </LinearLayout>
