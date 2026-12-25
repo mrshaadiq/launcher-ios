@@ -68,7 +68,7 @@ private fun notificationCard(ctx: Context, sbn: StatusBarNotification, onOpen: (
         setTextColor(Color.WHITE)
         maxLines = 4
         setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12))
-        background = panelCard(ctx, 22)
+        background = panelCard(ctx, 24, Tokens.GLASS_MEDIUM)
     }
     card.setOnClickListener {
         try {

@@ -14,6 +14,9 @@ import android.provider.MediaStore
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
+import android.widget.ImageView
+import android.widget.Space
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.LinearLayout
@@ -58,7 +61,7 @@ class LockActivity : Activity() {
             )
             setOnApplyWindowInsetsListener { v, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                v.setPadding(dp(24), bars.top + dp(24), dp(24), bars.bottom + dp(12))
+                v.setPadding(dp(16), bars.top + dp(22), dp(16), bars.bottom + dp(8))
                 insets
             }
         }
@@ -68,39 +71,47 @@ class LockActivity : Activity() {
             format12Hour = "EEEE, d MMMM"
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            typeface = Tokens.semibold(this@LockActivity)
         })
         column.addView(TextClock(this).apply {
             format24Hour = "HH:mm"
             format12Hour = "h:mm"
             gravity = Gravity.CENTER
             includeFontPadding = false
-            setTextColor(Color.argb(215, 255, 255, 255))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 96f)
-            typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+            setTextColor(Color.argb(235, 255, 255, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 104f)
+            typeface = Tokens.semibold(this@LockActivity)
         })
 
-        val scroll = ScrollView(this).apply { addView(notifList) }
+        notifList.gravity = Gravity.BOTTOM
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(notifList)
+        }
         column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
             topMargin = dp(16)
         })
 
-        val buttons = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        buttons.addView(round("Senter") { toggleTorch() }, LinearLayout.LayoutParams(dp(64), dp(64)))
-        buttons.addView(TextView(this).apply {
-            text = "Geser ke atas untuk membuka"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 12f
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        buttons.addView(round("Kamera") {
+        val buttons = LinearLayout(this)
+        buttons.addView(round("Senter", R.drawable.ic_cc_torch) { toggleTorch() }, LinearLayout.LayoutParams(dp(58), dp(58)))
+        buttons.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
+        buttons.addView(round("Kamera", R.drawable.ic_cc_camera) {
             try {
                 startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE))
             } catch (e: Exception) {
                 Toast.makeText(this, "Kamera tidak bisa dibuka", Toast.LENGTH_SHORT).show()
             }
-        }, LinearLayout.LayoutParams(dp(64), dp(64)))
-        column.addView(buttons)
+        }, LinearLayout.LayoutParams(dp(58), dp(58)))
+        column.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(30), dp(12), dp(30), dp(30))
+        })
+        // Garis beranda: tanda bahwa digeser ke atas untuk membuka.
+        val bar = View(this).apply {
+            background = panelCard(this@LockActivity, 3, 255)
+            contentDescription = "Geser ke atas untuk membuka"
+        }
+        column.addView(bar, LinearLayout.LayoutParams(dp(144), dp(5)).apply { gravity = Gravity.CENTER_HORIZONTAL })
 
         setContentView(column)
     }
@@ -149,12 +160,11 @@ class LockActivity : Activity() {
         }.onFailure { Toast.makeText(this, "Senter tidak bisa dinyalakan", Toast.LENGTH_SHORT).show() }
     }
 
-    private fun round(label: String, onClick: () -> Unit) = TextView(this).apply {
-        text = label
-        gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
-        textSize = 11f
-        background = panelCard(this@LockActivity, 32, 70)
+    private fun round(label: String, icon: Int, onClick: () -> Unit) = ImageView(this).apply {
+        setImageResource(icon)
+        contentDescription = label
+        setPadding(dp(17), dp(17), dp(17), dp(17))
+        background = panelCard(this@LockActivity, 29, Tokens.GLASS_MEDIUM)
         setOnClickListener { onClick() }
         pressable()
     }
