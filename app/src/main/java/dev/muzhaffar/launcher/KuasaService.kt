@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.os.Binder
 import android.os.IBinder
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
 /**
@@ -39,11 +40,16 @@ class KuasaService : IKuasa.Stub() {
         return runCatching { apply(what, what2) }.onFailure { runCatching { apply(0, 0) } }.isSuccess
     }
 
-    override fun radio(name: String, on: Boolean): Boolean = runCatching {
-        val process = ProcessBuilder(Radio.valueOf(name).command(on)).redirectErrorStream(true).start()
+    override fun radio(name: String, on: Boolean): Boolean = runCatching { shell(Radio.valueOf(name).command(on)) }.getOrDefault(false)
+
+    private fun output(command: List<String>): String =
+        ProcessBuilder(command).redirectErrorStream(true).start().inputStream.use { it.readBytes().decodeToString() }
+
+    private fun shell(command: List<String>): Boolean {
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
         process.inputStream.use { it.readBytes() }
-        process.waitFor(5, TimeUnit.SECONDS) && process.exitValue() == 0
-    }.getOrDefault(false)
+        return process.waitFor(5, TimeUnit.SECONDS) && process.exitValue() == 0
+    }
 
     override fun closeApp(pkg: String): Boolean = runCatching {
         val manager = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)!!
@@ -54,8 +60,23 @@ class KuasaService : IKuasa.Stub() {
         tasks.filterIsInstance<ActivityManager.RecentTaskInfo>()
             .filter { it.baseIntent.component?.packageName == pkg }
             .map { remove.invoke(manager, it.taskId) as Boolean }
+            .also { settle(pkg) }
             .let { it.isNotEmpty() && it.all { done -> done } }
     }.getOrDefault(false)
+
+    /** Task yang dihapus belum tentu mematikan prosesnya. Yang dimatikan hanya proses latar; musik dan alarm tetap jalan. */
+    private fun settle(pkg: String) {
+        thread(isDaemon = true) {
+            // Android butuh beberapa detik sebelum menganggapnya proses latar, jadi dicoba beberapa kali.
+            // App yang sempat dibuka lagi tidak ikut mati, karena sudah bukan proses latar.
+            val before = output(listOf("pidof", pkg)).trim()
+            repeat(14) {
+                if (before.isEmpty() || output(listOf("pidof", pkg)).trim() != before) return@thread
+                Thread.sleep(1500)
+                shell(listOf("cmd", "activity", "kill", "--user", "0", pkg))
+            }
+        }
+    }
 
     override fun destroy() {
         runCatching { apply(0, 0) }
