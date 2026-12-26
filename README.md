@@ -101,6 +101,7 @@ Potret layar hanya ada di memori. Catatan, susunan ikon, dan urutan app terbaru 
 ## Keterbatasan
 
 - Sebagian app bank menolak jalan saat layanan aksesibilitas atau debugging aktif. Ini aturan app-nya. Dengan Shizuku, aksesibilitas tidak perlu menyala, tapi Shizuku sendiri memerlukan debugging.
+- Mematikan debugging ikut mematikan Shizuku (dicek di emulator). Panel dan gestur bawaan langsung kembali, layar utama Beranda tetap jalan, dan Shizuku harus dinyalakan lagi sesudahnya.
 - Fitur Shizuku memakai fungsi internal Android, jadi pembaruan sistem bisa merusaknya.
 - Status bar bawaan masih tampil di app lain.
 - Papan PIN tetap milik sistem.
