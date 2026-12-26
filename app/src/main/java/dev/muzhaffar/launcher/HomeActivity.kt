@@ -156,6 +156,7 @@ class HomeActivity : Activity() {
             Prefs.get(this).edit().putBoolean(Prefs.SETUP_SEEN, true).apply()
             if (!Setup.complete(this)) startActivity(Setup.intent(this))
         }
+        NotifService.reconnect(this)
         PanelService.onHome()
         val left = PanelService.takeLeft()
         returnToIcon(left)

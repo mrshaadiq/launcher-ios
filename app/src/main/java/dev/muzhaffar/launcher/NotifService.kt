@@ -1,5 +1,7 @@
 package dev.muzhaffar.launcher
 
+import android.content.ComponentName
+import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
@@ -32,8 +34,12 @@ class NotifService : NotificationListenerService() {
         active[sbn.key] = sbn
     }
 
+    /** Android kadang memutus layanan ini. Isi lama dibuang supaya tidak tampil basi, lalu minta disambung lagi. */
     override fun onListenerDisconnected() {
         instance = null
+        active.clear()
+        changed()
+        reconnect(this)
     }
 
     override fun onDestroy() {
@@ -51,6 +57,12 @@ class NotifService : NotificationListenerService() {
 
         /** Dipanggil tiap daftar berubah. Panel memasang ini saat terbuka. */
         var onChanged: (() -> Unit)? = null
+
+        /** Tidak berpengaruh kalau masih tersambung atau izinnya sudah dicabut. */
+        fun reconnect(context: Context) {
+            if (instance != null || !Setup.notifOn(context)) return
+            runCatching { requestRebind(ComponentName(context, NotifService::class.java)) }
+        }
 
         private fun changed() {
             onChanged?.invoke()
