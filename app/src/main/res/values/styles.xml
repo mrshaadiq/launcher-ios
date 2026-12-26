@@ -16,6 +16,15 @@
         <item name="android:windowAnimationStyle">@style/Animasi.Pudar</item>
     </style>
 
+    <!-- Layar bening di atas app yang sedang dipakai. -->
+    <style name="Theme.Beranda.Bening">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <style name="Theme.Beranda.Pengaturan">
         <item name="android:windowBackground">@color/settings_bg</item>
     </style>

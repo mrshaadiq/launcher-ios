@@ -3,7 +3,9 @@ package dev.muzhaffar.launcher
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.os.Binder
+import android.os.Bundle
 import android.os.IBinder
+import android.util.Log
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
@@ -15,11 +17,15 @@ import kotlin.system.exitProcess
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
 class KuasaService : IKuasa.Stub() {
 
+    private val layar by lazy { KuasaLayar() }
     private val token = Binder()
     private var owner: IBinder? = null
 
     /** Beranda mati: kembalikan semuanya. */
-    private val ownerGone = IBinder.DeathRecipient { runCatching { apply(0, 0) } }
+    private val ownerGone = IBinder.DeathRecipient {
+        runCatching { apply(0, 0) }
+        runCatching { layar.clear() }
+    }
 
     private val statusBar: Any by lazy {
         val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
@@ -77,6 +83,25 @@ class KuasaService : IKuasa.Stub() {
             }
         }
     }
+
+    override fun watch(news: IKabar): Boolean = runCatching { layar.watch(news) }.isSuccess
+
+    override fun screenshot(): Bundle? = runCatching { layar.screenshot() }.getOrNull()
+
+    override fun goHome(): Boolean =
+        shell(listOf("cmd", "activity", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"))
+
+    override fun powerMenu(): Boolean = runCatching {
+        val windows = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null)!!
+        windows.javaClass.getMethod("showGlobalActions").invoke(windows)
+    }.isSuccess || shell(listOf("input", "keyevent", "--longpress", "POWER"))
+
+    override fun place(slot: Int, content: Bundle?, y: Int, visible: Boolean): Boolean =
+        runCatching { layar.place(slot, content, y, visible) }.onFailure { Log.w("Kuasa", "place", it) }.isSuccess
+
+    override fun show(slot: Int, visible: Boolean): Boolean = runCatching { layar.show(slot, visible) }.isSuccess
+
+    override fun guard(on: Boolean): Boolean = runCatching { layar.guard(on) }.isSuccess
 
     override fun destroy() {
         runCatching { apply(0, 0) }

@@ -21,9 +21,11 @@ Tanpa root, tanpa izin internet, dan tanpa ikon, font, atau aset Apple.
 - Layar kunci yang digambar di atas kunci asli. PIN dan sidik jari tetap milik Android.
 - Catatan dan Pengaturan bergaya iOS.
 
-**Tambahan dengan Shizuku (opsional)**
+**Dua cara menjalankan panel**
 
-| Fitur | Tanpa Shizuku | Dengan Shizuku |
+Panel, pemindah app, dan layar kunci butuh salah satu: Shizuku (Android 13 ke atas, disarankan) atau layanan aksesibilitas. Dengan Shizuku, aksesibilitas boleh dibiarkan mati, jadi app yang menolak layanan aksesibilitas tidak punya alasan itu lagi untuk menutup diri.
+
+| Fitur | Aksesibilitas saja | Shizuku |
 |---|---|---|
 | Panel atas | Panel bawaan masih bisa ikut muncul | Hanya panel Beranda |
 | Wi-Fi, Bluetooth, Mode Pesawat | Membuka setelan Android | Langsung berubah |
@@ -43,7 +45,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 Setelah terpasang, buka Beranda. Halaman **Siapkan Beranda** akan memandu tiga langkah:
 
 1. Jadikan Beranda app layar utama.
-2. Nyalakan **Pusat kontrol Beranda** di setelan Aksesibilitas.
+2. Sambungkan Shizuku (langkahnya di bawah), atau nyalakan **Pusat kontrol Beranda** di setelan Aksesibilitas.
 3. Beri akses notifikasi.
 
 Kalau Android menolak langkah 2 atau 3 karena "setelan terbatas", buka info app Beranda, ketuk menu titik tiga, lalu pilih **Izinkan setelan terbatas**.
@@ -51,10 +53,11 @@ Kalau Android menolak langkah 2 atau 3 karena "setelan terbatas", buka info app 
 ### Menambahkan Shizuku
 
 1. Pasang [Shizuku](https://shizuku.rikka.app/) dan jalankan lewat debugging nirkabel.
-2. Di Pengaturan Beranda, buka **Siapkan Beranda**, lalu ketuk **Ambil Alih Panel Bawaan** untuk memberi izin.
-3. Barisnya berubah menjadi **Aktif** kalau panel bawaan sudah digantikan.
+2. Di Pengaturan Beranda, buka **Siapkan Beranda**, lalu ketuk **Panel lewat Shizuku** untuk memberi izin.
+3. Barisnya berubah menjadi **Aktif** kalau sudah jalan.
+4. Kalau **Pusat kontrol Beranda** pernah dinyalakan di Aksesibilitas, matikan. Selama menyala, Beranda memakai yang itu.
 
-Shizuku perlu dijalankan lagi setelah HP restart kalau mulai otomatisnya tidak jalan. Selama Shizuku mati, Beranda tetap berfungsi seperti kolom "Tanpa Shizuku".
+Shizuku perlu dijalankan lagi setelah HP restart kalau mulai otomatisnya tidak jalan. Selama Shizuku mati dan aksesibilitas tidak menyala, panel dan gestur bawaan HP yang dipakai; layar utama Beranda tetap jalan. Setelah Shizuku hidup lagi, cukup kembali ke layar utama.
 
 ## Gestur
 
@@ -86,18 +89,18 @@ App ini tidak punya izin internet, jadi tidak bisa mengirim apa pun.
 
 | Izin | Dipakai untuk |
 |---|---|
-| Aksesibilitas | Menggambar di atas app lain, memotret layar untuk latar dan kartu, mengetahui app mana yang tampil. Isi layar tidak dibaca. |
+| Shizuku, atau Aksesibilitas | Menggambar di atas app lain, memotret layar untuk latar dan kartu, mengetahui app mana yang tampil. Isi layar tidak dibaca. |
 | Akses notifikasi | Pusat notifikasi, banner, dan pemutar musik |
 | Ubah setelan sistem | Kecerahan, rotasi, kunci otomatis |
 | Jangan Ganggu | Saklar Jangan Ganggu |
 | Bluetooth | Daftar perangkat |
-| Shizuku | Fitur di tabel atas |
+| Shizuku saja | Mematikan panel bawaan, saklar langsung, menutup app, dan selama terkunci mendengarkan tombol daya supaya menu daya tetap bisa muncul |
 
 Potret layar hanya ada di memori. Catatan, susunan ikon, dan urutan app terbaru disimpan di HP.
 
 ## Keterbatasan
 
-- Sebagian app bank menolak jalan saat debugging atau layanan aksesibilitas aktif. Ini aturan app-nya.
+- Sebagian app bank menolak jalan saat layanan aksesibilitas atau debugging aktif. Ini aturan app-nya. Dengan Shizuku, aksesibilitas tidak perlu menyala, tapi Shizuku sendiri memerlukan debugging.
 - Fitur Shizuku memakai fungsi internal Android, jadi pembaruan sistem bisa merusaknya.
 - Status bar bawaan masih tampil di app lain.
 - Papan PIN tetap milik sistem.
@@ -114,11 +117,12 @@ Kotlin dengan View biasa, tanpa Compose. Tes logika dijalankan dengan:
 | Bagian | File utama |
 |---|---|
 | Layar utama | `HomeActivity`, `HomeModel`, `HomeEdit`, `LaunchOverlay` |
-| Layanan panel, gestur, dan kunci | `PanelService`, `PanelFrame`, `HomeGesture`, `LockView` |
+| Panel, gestur, dan kunci | `Panel`, `PanelFrame`, `HomeGesture`, `LockView` |
+| Tempat panel berpijak | `Stand`, `KuasaStand` (Shizuku), `PanelService` (aksesibilitas) |
 | Pusat kontrol | `ControlPanel`, `Radio` |
 | Notifikasi | `NotifService`, `NotificationList`, `Banner`, `NotificationDetail` |
 | Pemindah app | `AppSwitcher`, `RecentApps` |
-| Shizuku | `Kuasa` (di app), `KuasaService` (proses shell), `TakeoverFlags` (aturannya) |
+| Shizuku | `Kuasa` (di app), `KuasaService` dan `KuasaLayar` (proses shell), `TakeoverFlags` (aturannya) |
 | Kaca | `Glass`, `Blur`, `Wallpaper` |
 
 Folder `debloat/` berisi skrip PowerShell untuk menonaktifkan app bawaan lewat adb dan mengaktifkannya lagi. Tidak ada yang dihapus, dan tanpa `-Jalankan` skripnya hanya menampilkan rencana.
@@ -126,7 +130,7 @@ Folder `debloat/` berisi skrip PowerShell untuk menonaktifkan app bawaan lewat a
 ## Mencopot
 
 1. Pilih launcher lain di setelan aplikasi bawaan.
-2. Matikan layanan aksesibilitas dan akses notifikasi Beranda.
+2. Matikan akses notifikasi Beranda, dan layanan aksesibilitasnya kalau dipakai.
 3. Copot pemasangan. Catatan dan susunan ikon ikut terhapus.
 
 ## Lisensi pihak ketiga

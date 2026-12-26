@@ -54,7 +54,6 @@ interface GestureHost {
 class HomeGesture(context: Context, private val host: GestureHost) : View(context) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pill = RectF()
 
     /** Di Beranda garisnya tidak digambar, sama seperti iOS. */
     var shown = true
@@ -71,16 +70,13 @@ class HomeGesture(context: Context, private val host: GestureHost) : View(contex
             invalidate()
         }
 
+    /** Diberi tahu saat jari menempel (true) dan lepas (false). */
+    var onFinger: ((Boolean) -> Unit)? = null
+
     private val night get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     override fun onDraw(canvas: Canvas) {
-        if (!shown) return
-        paint.color = if (dark ?: !night) Color.argb(230, 0, 0, 0) else Color.argb(235, 255, 255, 255)
-        val w = context.dp(138).toFloat()
-        val h = context.dp(5).toFloat()
-        val bottom = height - context.dp(8).toFloat()
-        pill.set((width - w) / 2, bottom - h, (width + w) / 2, bottom)
-        canvas.drawRoundRect(pill, h / 2, h / 2, paint)
+        if (shown) drawPill(canvas, paint, dark ?: !night)
     }
 
     // ---- Sentuhan ----
@@ -115,6 +111,7 @@ class HomeGesture(context: Context, private val host: GestureHost) : View(contex
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                onFinger?.invoke(true)
                 finish()
                 tracker = VelocityTracker.obtain()
                 downX = e.rawX
@@ -161,6 +158,7 @@ class HomeGesture(context: Context, private val host: GestureHost) : View(contex
             tracker?.recycle()
             tracker = null
             release(if (e.actionMasked == MotionEvent.ACTION_CANCEL) GestureEnd.STAY else end)
+            onFinger?.invoke(false)
         }
         return true
     }
@@ -264,6 +262,14 @@ class HomeGesture(context: Context, private val host: GestureHost) : View(contex
         /** Potret layar yang lebih lama dari ini diganti potret terakhir. */
         const val SHOT_WAIT = 150L
     }
+}
+
+private fun View.drawPill(canvas: Canvas, paint: Paint, dark: Boolean) {
+    paint.color = if (dark) Color.argb(230, 0, 0, 0) else Color.argb(235, 255, 255, 255)
+    val w = context.dp(138).toFloat()
+    val h = context.dp(5).toFloat()
+    val bottom = height - context.dp(8).toFloat()
+    canvas.drawRoundRect((width - w) / 2, bottom - h, (width + w) / 2, bottom, h / 2, h / 2, paint)
 }
 
 /** App yang sedang ditarik sebagai kartu, dengan app sebelumnya di kirinya. */

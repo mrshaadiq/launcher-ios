@@ -14,6 +14,7 @@ data class TakeoverFlags(val what: Int, val what2: Int) {
 
         /** DISABLE_HOME dan DISABLE_RECENT: gestur bawah bawaan mati, geser kembali dari samping tetap jalan. */
         const val GESTURES = 0x200000 or 0x1000000
+        const val BACK = 0x400000
     }
 }
 
@@ -30,3 +31,7 @@ fun panelFlags(panelOn: Boolean, notifOn: Boolean, locked: Boolean, landscape: B
  */
 fun gestureFlags(switcherOn: Boolean, isHome: Boolean, swipeNavigation: Boolean, locked: Boolean, landscape: Boolean): TakeoverFlags =
     if (switcherOn && isHome && swipeNavigation && !locked && !landscape) TakeoverFlags(TakeoverFlags.GESTURES, 0) else TakeoverFlags.NONE
+
+/** Selama tertutup panel, geser dari samping harus menutup panelnya, bukan memundurkan app di bawahnya. */
+fun backFlags(flags: TakeoverFlags, covered: Boolean): TakeoverFlags =
+    if (covered && flags.takesGestures) flags + TakeoverFlags(TakeoverFlags.BACK, 0) else flags

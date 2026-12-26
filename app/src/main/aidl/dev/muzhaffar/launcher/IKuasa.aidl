@@ -1,5 +1,8 @@
 package dev.muzhaffar.launcher;
 
+import android.os.Bundle;
+import dev.muzhaffar.launcher.IKabar;
+
 /** Dijalankan Shizuku sebagai proses terpisah dengan hak shell. */
 interface IKuasa {
     /** Nomor ini ditetapkan Shizuku. */
@@ -13,4 +16,23 @@ interface IKuasa {
 
     /** Menutup semua task milik satu app, seperti dibuang dari recents. */
     boolean closeApp(String pkg) = 3;
+
+    /** Mulai mengabari app yang tampil di depan. */
+    boolean watch(IKabar news) = 4;
+
+    /** Potret layar: "buffer" (HardwareBuffer) dengan "space", atau "bitmap". Null kalau dilarang app-nya. */
+    Bundle screenshot() = 5;
+
+    boolean goHome() = 6;
+    boolean powerMenu() = 7;
+
+    /**
+     * Menaruh gambar Beranda ("surface") di atas semua yang lain, y piksel dari atas. Slot yang sama digantikan;
+     * content null = dilepas. False kalau HP menolak.
+     */
+    boolean place(int slot, in Bundle content, int y, boolean visible) = 8;
+    boolean show(int slot, boolean visible) = 9;
+
+    /** Selama terkunci: mendengarkan tombol daya, karena menu daya muncul di bawah gambar Beranda. */
+    boolean guard(boolean on) = 10;
 }

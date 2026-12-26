@@ -20,7 +20,7 @@ fun <T> bringToFront(list: MutableList<T>, item: T, max: Int, same: (T, T) -> Bo
 }
 
 /**
- * Aplikasi yang baru dipakai, dicatat oleh PanelService saat aplikasi tampil ke depan.
+ * Aplikasi yang baru dipakai, dicatat oleh Panel saat aplikasi tampil ke depan.
  * Urutannya disimpan supaya tetap ada setelah HP dinyalakan ulang. Potret layarnya hanya ada di memori.
  */
 object RecentApps {

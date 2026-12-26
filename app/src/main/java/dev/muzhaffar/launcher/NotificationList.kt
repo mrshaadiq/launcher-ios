@@ -266,7 +266,7 @@ class NotificationStack(
             bind(sbn)
             view.setOnClickListener { onTap?.invoke() ?: open() }
             // Isi yang disembunyikan di layar kunci tidak boleh terbuka lewat sini.
-            if (showText) view.setOnLongClickListener { PanelService.detail(sbn, onOpen) }
+            if (showText) view.setOnLongClickListener { Panel.detail(sbn, onOpen) }
             swipe(view, { sbn.isClearable }) {
                 // Menggeser tumpukan menghapus semua isinya, seperti di iOS.
                 if (more == null) NotifService.dismiss(sbn.key) else NotifService.dismissApp(pkg)

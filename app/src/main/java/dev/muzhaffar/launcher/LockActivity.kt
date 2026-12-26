@@ -15,7 +15,7 @@ import android.view.View
 
 /**
  * Bukan pengaman: hanya memanggil kunci asli Android. Di HP dengan PIN, layar ini cuma jembatan dari
- * lapisan kunci (PanelService) ke PIN asli. Di HP tanpa PIN, layar ini sendiri yang menjadi layar kunci.
+ * lapisan kunci (Panel) ke PIN asli. Di HP tanpa PIN, layar ini sendiri yang menjadi layar kunci.
  */
 class LockActivity : Activity() {
 
@@ -115,7 +115,7 @@ class LockActivity : Activity() {
             override fun onDismissError() = cancelled()
         })
         // Jendela ini sudah tampil; lapisan di atasnya boleh pergi supaya PIN asli kelihatan.
-        if (asking) PanelService.hideLock()
+        if (asking) Panel.hideLock()
     }
 
     private fun cancelled() {
@@ -127,7 +127,7 @@ class LockActivity : Activity() {
             return
         }
         if (asking) {
-            PanelService.showLock()
+            Panel.showLock()
             leave()
         } else lock?.settleBack()
     }

@@ -22,4 +22,11 @@ class TakeoverFlagsTest {
     }
     @Test fun panelDanGesturDigabung() = assertEquals(TakeoverFlags(0x1210000, 0x1),
         TakeoverFlags(0x10000, 0x1) + TakeoverFlags(0x1200000, 0))
+
+    @Test fun kembaliBawaanMatiSelamaPanelTerbuka() = assertEquals(TakeoverFlags(0x1610000, 0x1),
+        backFlags(TakeoverFlags(0x1210000, 0x1), covered = true))
+    @Test fun kembaliBawaanHidupTanpaPanel() = assertEquals(TakeoverFlags(0x1210000, 0x1),
+        backFlags(TakeoverFlags(0x1210000, 0x1), covered = false))
+    @Test fun navigasiTigaTombolTetapPunyaKembali() = assertEquals(TakeoverFlags(0x10000, 0x1),
+        backFlags(TakeoverFlags(0x10000, 0x1), covered = true))
 }

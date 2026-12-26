@@ -16,6 +16,7 @@ import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.IBinder
 import android.os.UserHandle
 import android.provider.Settings
 import android.view.DragEvent
@@ -24,6 +25,7 @@ import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import android.view.MotionEvent
 import android.view.VelocityTracker
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -81,8 +83,12 @@ class HomeActivity : Activity() {
         fun apps(): Map<String, LauncherActivityInfo>? = shown?.installed?.takeIf { it.isNotEmpty() }
     }
 
+    private lateinit var probe: SurfaceView
+    private var anchor: IBinder? = null
+
     override fun onDestroy() {
         if (shown === this) shown = null
+        Panel.unanchor(this, anchor)
         getSystemService(LauncherApps::class.java).unregisterCallback(appsChanged)
         super.onDestroy()
     }
@@ -92,6 +98,9 @@ class HomeActivity : Activity() {
         shown = this
         setContentView(R.layout.activity_home)
         root = findViewById(R.id.root)
+        // Tidak pernah tampil; hanya jalan resmi untuk mendapat tanda jendela ini.
+        probe = SurfaceView(this).apply { visibility = View.GONE }
+        root.addView(probe, 1, 1)
         pager = findViewById(R.id.pager)
         dockRow = findViewById(R.id.dock)
         dots = findViewById(R.id.dots)
@@ -138,13 +147,19 @@ class HomeActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             hideStatusBar()
-            PanelService.homeVisible()
+            Panel.homeVisible()
         }
     }
 
     override fun onStart() {
         super.onStart()
         widgets.host.startListening()
+        Panel.refresh(this)
+        // Baru ada setelah jendelanya terpasang, jadi ditanyakan tiap kali tampil.
+        root.post {
+            anchor = probe.hostToken ?: return@post
+            Panel.anchor(this, anchor)
+        }
         registerReceiver(minute, IntentFilter(Intent.ACTION_TIME_TICK))
     }
 
@@ -172,16 +187,16 @@ class HomeActivity : Activity() {
             if (!Setup.complete(this)) startActivity(Setup.intent(this))
         }
         NotifService.reconnect(this)
-        PanelService.onHome()
-        val left = PanelService.takeLeft()
-        if (PanelService.landing) {
+        Panel.onHome()
+        val left = Panel.takeLeft()
+        if (Panel.landing) {
             glide(left)
             root.postDelayed({ returning = false }, 400)
             return
         }
         returnToIcon(left)
         if (left != null && returning) {
-            PanelService.mirror(root) { collapseLaunch() }
+            Panel.mirror(root) { collapseLaunch() }
             root.postDelayed({ if (hasWindowFocus()) collapseLaunch() }, 600)
         } else collapseLaunch()
         root.postDelayed({ returning = false }, 400)
@@ -291,7 +306,7 @@ class HomeActivity : Activity() {
         recede(APART)
         if (box == null) content.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(350)
             .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
-        PanelService.land(root, target, box?.iconBitmap, { recede(it * APART) }) {
+        Panel.land(root, target, box?.iconBitmap, { recede(it * APART) }) {
             if (box != null) recede(0f)
             GlassDrawable.invalidateTree(content)
         }
@@ -342,7 +357,7 @@ class HomeActivity : Activity() {
         super.onNewIntent(intent)
         closeFolder()
         setEditing(false)
-        PanelService.onHome()
+        Panel.onHome()
         // Pulang dari aplikasi tetap di halaman yang sama; baru ketukan berikutnya ke halaman pertama.
         if (!returning) pager.currentItem = 0
     }
@@ -384,7 +399,7 @@ class HomeActivity : Activity() {
                     cancel.recycle()
                     // Seperti iOS: dari bagian atas membuka panel (kanan = pusat kontrol), selain itu pencarian.
                     val screen = resources.displayMetrics
-                    pulling = fromTop() && PanelService.open(control = downX > screen.widthPixels / 2)
+                    pulling = fromTop() && Panel.open(control = downX > screen.widthPixels / 2)
                     if (!pulling && fromTop() && !Setup.panelOn(this) && Prefs.panelEnabled(this)) {
                         // Panel butuh izin; jangan diam-diam membuka pencarian.
                         startActivity(Setup.intent(this))
@@ -397,11 +412,11 @@ class HomeActivity : Activity() {
         }
         tracker?.addMovement(e)
         if (pulling) {
-            if (e.actionMasked == MotionEvent.ACTION_MOVE) PanelService.pull(e.rawY - downY)
+            if (e.actionMasked == MotionEvent.ACTION_MOVE) Panel.pull(e.rawY - downY)
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
                 pulling = false
                 val cancelled = e.actionMasked == MotionEvent.ACTION_CANCEL
-                PanelService.release(if (cancelled) 1000f else tracker?.run { computeCurrentVelocity(1000); yVelocity } ?: 0f)
+                Panel.release(if (cancelled) 1000f else tracker?.run { computeCurrentVelocity(1000); yVelocity } ?: 0f)
             }
         }
         return if (swipeDone) true else super.dispatchTouchEvent(e)

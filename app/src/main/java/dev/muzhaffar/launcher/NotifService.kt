@@ -18,6 +18,8 @@ class NotifService : NotificationListenerService() {
         active.clear()
         activeNotifications?.forEach { add(it) }
         changed()
+        // Layanan ini yang pertama hidup setelah HP dinyalakan, jadi panelnya ikut disiapkan dari sini.
+        Panel.refresh(this)
         onConnection?.invoke()
     }
 

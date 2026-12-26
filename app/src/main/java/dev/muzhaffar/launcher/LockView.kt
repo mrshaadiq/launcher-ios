@@ -10,7 +10,7 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 
 /**
  * Layar kunci lengkap dengan geserannya: ikut naik bersama jari, lalu terlempar ke atas atau jatuh kembali.
- * Dipakai lapisan di atas kunci asli (PanelService) dan LockActivity.
+ * Dipakai lapisan di atas kunci asli (Panel) dan LockActivity.
  */
 @SuppressLint("ViewConstructor")
 class LockView(

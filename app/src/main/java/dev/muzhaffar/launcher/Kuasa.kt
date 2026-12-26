@@ -5,11 +5,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.hardware.HardwareBuffer
 import android.net.Uri
 import android.os.Binder
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import java.util.concurrent.Executors
 import rikka.shizuku.Shizuku
 
@@ -39,6 +44,7 @@ object Kuasa {
     /** Prosesnya dibutuhkan untuk saklar atau menutup app, walau tidak ada panel yang dimatikan. */
     private var needed = false
     private val worker = Executors.newSingleThreadExecutor()
+    private val camera = Executors.newSingleThreadExecutor()
 
     /** Bagian bawaan yang sedang benar-benar mati, bukan cuma diminta mati. */
     var held = TakeoverFlags.NONE
@@ -52,11 +58,13 @@ object Kuasa {
             main.removeCallbacks(retry)
             service = IKuasa.Stub.asInterface(binder)
             changed()
+            watch()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             binding = false
             service = null
+            watching = false
             held = TakeoverFlags.NONE
             onChanged?.invoke()
             // Prosesnya mati sendiri: panel bawaan sudah kembali, coba pasang lagi setelah jeda.
@@ -97,7 +105,7 @@ object Kuasa {
     fun connect(context: Context) {
         needed = true
         listen(context)
-        sync()
+        if (service == null) sync()
     }
 
     val ready get() = service != null
@@ -107,6 +115,59 @@ object Kuasa {
 
     /** Menutup app sungguhan. False kalau belum tersambung. */
     fun closeApp(pkg: String): Boolean = run({ it.closeApp(pkg) }) {}
+
+    // ---- Pengganti aksesibilitas ----
+
+    /** Kuasa sudah mengabari app yang tampil, jadi panel bisa berdiri di atasnya. */
+    var watching = false
+        private set
+
+    private val news = object : IKabar.Stub() {
+        override fun front(pkg: String?, screen: String?) {
+            val at = SystemClock.uptimeMillis()
+            main.post { Panel.front(pkg, screen, at) }
+        }
+    }
+
+    private fun watch() {
+        val target = service ?: return
+        run({ it.watch(news) }) { ok ->
+            if (service !== target) return@run
+            watching = ok
+            onChanged?.invoke()
+        }
+    }
+
+    /** Dikerjakan berurutan di thread sendiri. Tanpa sambungan, tidak terjadi apa-apa. */
+    fun ask(task: (IKuasa) -> Boolean) {
+        run(task) {}
+    }
+
+    /** Seperti [ask], tapi kalau ditolak HP, Kuasa dianggap tidak bisa dipakai dan semua yang bawaan dikembalikan. */
+    fun must(task: (IKuasa) -> Boolean) {
+        val target = service
+        run(task) { ok ->
+            if (ok || service !== target) return@run
+            watching = false
+            onChanged?.invoke()
+        }
+    }
+
+    fun screenshot(done: (Bitmap?) -> Unit) {
+        val target = service ?: return done(null)
+        camera.execute {
+            val shot = runCatching { target.screenshot()?.let { picture(it) } }.getOrNull()
+            main.post { done(shot) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun picture(shot: Bundle): Bitmap? {
+        shot.classLoader = HardwareBuffer::class.java.classLoader
+        val buffer = shot.getParcelable<HardwareBuffer>("buffer") ?: return shot.getParcelable("bitmap")
+        val space = ColorSpace.Named.values().getOrElse(shot.getInt("space")) { ColorSpace.Named.SRGB }
+        return buffer.use { Bitmap.wrapHardwareBuffer(it, ColorSpace.get(space)) }
+    }
 
     private fun run(task: (IKuasa) -> Boolean, done: (Boolean) -> Unit): Boolean {
         val target = service ?: return false
@@ -123,6 +184,7 @@ object Kuasa {
             Shizuku.addBinderReceivedListenerSticky({ changed() }, main)
             Shizuku.addBinderDeadListener({
                 service = null
+                watching = false
                 held = TakeoverFlags.NONE
                 binding = false
                 changed()

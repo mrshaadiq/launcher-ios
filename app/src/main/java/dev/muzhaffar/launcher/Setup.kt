@@ -12,7 +12,10 @@ object Setup {
     fun isHome(context: Context): Boolean =
         context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
 
-    fun panelOn(context: Context) = listens(context, PanelService::class.java, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+    fun accessOn(context: Context) = listens(context, PanelService::class.java, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+
+    /** Lewat Shizuku atau aksesibilitas, salah satu cukup. */
+    fun panelOn(context: Context) = Panel.active || accessOn(context)
     fun notifOn(context: Context) = listens(context, NotifService::class.java, "enabled_notification_listeners")
 
     /** Izin mengubah setelan sistem tidak wajib, jadi tidak dihitung. */
