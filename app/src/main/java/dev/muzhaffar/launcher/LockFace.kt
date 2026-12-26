@@ -82,6 +82,8 @@ class LockFace(
 
         val scroll = ScrollView(context).apply {
             isFillViewport = true
+            // Tanpa ini Android menggambar kotak samar setelah tombol fisik ditekan.
+            defaultFocusHighlightEnabled = false
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_ALWAYS
             clipToPadding = false

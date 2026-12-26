@@ -2,6 +2,7 @@ package dev.muzhaffar.launcher
 
 import android.accessibilityservice.AccessibilityService
 import android.app.ActivityOptions
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -79,6 +81,15 @@ class PanelService : AccessibilityService() {
             running?.apply { if (mirror?.home != null) handler.postDelayed(unmirror, 50) }
         }
 
+        /** PIN dibatalkan: lapisan kunci kembali. App di baliknya ikut melapor sebentar, itu bukan tanda untuk menyingkir. */
+        fun showLock() {
+            running?.apply {
+                lockSettled = SystemClock.uptimeMillis() + 1200
+                addLock()
+            }
+        }
+        fun hideLock() = running?.removeLock() ?: Unit
+
         /** Jari masih menarik (dy piksel sejak panel dipanggil), lalu dilepas dengan kecepatan tertentu. */
         fun pull(dy: Float) = running?.pullTo(dy) ?: Unit
         fun release(velocity: Float) = running?.releasePull(velocity) ?: Unit
@@ -99,18 +110,68 @@ class PanelService : AccessibilityService() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            restoring = null
-            removePanel()
-            removeSwitcher()
-            removeMirror()
-            handler.removeCallbacksAndMessages(null)
-            if (Prefs.lockEnabled(context)) {
-                try {
-                    startActivity(Intent(context, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (e: Exception) {
-                    // Sebagian HP melarang; kunci asli tetap jalan.
+            when (intent.action) {
+                Intent.ACTION_USER_PRESENT -> removeLock()
+                // Belum sempat terkunci waktu dinyalakan lagi: jangan menutupi HP yang terbuka.
+                Intent.ACTION_SCREEN_ON -> if (!keyguard.isKeyguardLocked) removeLock()
+                Intent.ACTION_SCREEN_OFF -> {
+                    restoring = null
+                    removePanel()
+                    removeSwitcher()
+                    removeMirror()
+                    handler.removeCallbacksAndMessages(null)
+                    if (!Prefs.lockEnabled(context)) return
+                    if (keyguard.isDeviceSecure) addLock() else openLock(ask = false)
                 }
             }
+        }
+    }
+
+    // ---- Layar kunci ----
+
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
+    private var lock: LockView? = null
+    private var lockSettled = 0L
+
+    /** Layar selalu-menyala (AOD) milik sistem tidak boleh tertutup. */
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayChanged(id: Int) = dimLock()
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+    }
+
+    private fun dimLock() {
+        val state = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?.state
+        lock?.visibility = if (state == Display.STATE_DOZE || state == Display.STATE_DOZE_SUSPEND) View.INVISIBLE else View.VISIBLE
+    }
+
+    /**
+     * Digambar di atas kunci asli, bukan menggantikannya: kunci asli yang tertutup activity berhenti
+     * mendengarkan sidik jari, sedangkan yang tertutup lapisan ini tetap mendengarkan.
+     */
+    private fun addLock() {
+        if (lock != null) return
+        val view = LockView(ContextThemeWrapper(this, R.style.Theme_Beranda), showText = false, throwAway = true) { openLock(ask = true) }
+        val lp = overlay().apply { flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE }
+        windowManager?.addView(view, lp)
+        lock = view
+        view.start()
+        dimLock()
+    }
+
+    private fun removeLock() {
+        val view = lock ?: return
+        lock = null
+        view.stop()
+        windowManager?.removeView(view)
+    }
+
+    private fun openLock(ask: Boolean) {
+        try {
+            startActivity(LockActivity.intent(this, ask), ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
+        } catch (e: Exception) {
+            // Sebagian HP melarang; kunci asli tetap jalan.
+            removeLock()
         }
     }
 
@@ -119,7 +180,11 @@ class PanelService : AccessibilityService() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         Prefs.get(this).registerOnSharedPreferenceChangeListener(prefsListener)
         if (Prefs.switcherEnabled(this)) RecentApps.load(this)
-        registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        })
+        getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, handler)
         applyEnabled()
     }
 
@@ -201,7 +266,11 @@ class PanelService : AccessibilityService() {
 
     /** Hanya memakai nama paket dan nama layar yang baru tampil. Isi layar tidak dibaca. */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || !Prefs.switcherEnabled(this)) return
+        if (event == null) return
+        // Telepon masuk, alarm, menu daya, atau kamera muncul di bawah lapisan kunci: beri jalan.
+        if (lock != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.packageName != packageName &&
+            SystemClock.uptimeMillis() > lockSettled) removeLock()
+        if (!Prefs.switcherEnabled(this)) return
         val pkg = event.packageName?.toString() ?: return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             // Digulung atau diketuk: potret lagi setelah tenang, supaya kartu sama dengan layar yang ditinggalkan.
@@ -344,6 +413,8 @@ class PanelService : AccessibilityService() {
         RecentApps.clear()
         Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
         runCatching { unregisterReceiver(screenReceiver) }
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
+        removeLock()
         removePanel()
         strip?.let { windowManager?.removeView(it) }
         strip = null
