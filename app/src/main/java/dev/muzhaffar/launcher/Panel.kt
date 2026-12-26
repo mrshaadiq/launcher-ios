@@ -25,6 +25,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
@@ -205,21 +206,26 @@ class Panel private constructor(base: Context, private val stand: Stand, private
                     removeLock()
                     lockChanged(false)
                 }
-                Intent.ACTION_SCREEN_OFF -> {
-                    lockChanged(true)
-                    removeBanner()
-                    removeDetail()
-                    restoring = null
-                    removePanel()
-                    removeSwitcher()
-                    gesture?.finish()
-                    removeMirror()
-                    handler.removeCallbacksAndMessages(null)
-                    if (!Prefs.lockEnabled(context)) return
-                    if (keyguard.isDeviceSecure) addLock() else openLock(ask = false)
-                }
+                Intent.ACTION_SCREEN_OFF -> if (screenWentOff(power.isInteractive, locked, keyguard.isKeyguardLocked)) screenOff()
             }
         }
+    }
+
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+
+    private fun screenOff() {
+        val first = !locked
+        lockChanged(true)
+        removeBanner()
+        removeDetail()
+        restoring = null
+        removePanel()
+        removeSwitcher()
+        gesture?.finish()
+        removeMirror()
+        handler.removeCallbacksAndMessages(null)
+        if (!Prefs.lockEnabled(this)) return
+        if (keyguard.isDeviceSecure) addLock() else if (first) openLock(ask = false)
     }
 
     // ---- Layar kunci ----
@@ -230,7 +236,11 @@ class Panel private constructor(base: Context, private val stand: Stand, private
 
     /** Layar selalu-menyala (AOD) milik sistem tidak boleh tertutup. */
     private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayChanged(id: Int) = dimLock()
+        override fun onDisplayChanged(id: Int) {
+            // XOS baru mengirim SCREEN_OFF dua detik kemudian; layarnya sendiri mengabari lebih dulu.
+            if (!locked && screenWentOff(power.isInteractive, locked, keyguard.isKeyguardLocked)) screenOff() else dimLock()
+        }
+
         override fun onDisplayAdded(id: Int) {}
         override fun onDisplayRemoved(id: Int) {}
     }

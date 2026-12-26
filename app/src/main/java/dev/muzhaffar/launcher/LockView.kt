@@ -90,3 +90,6 @@ fun coversLock(pkg: String?, screen: String?, own: String): Boolean = when (pkg)
     "com.android.systemui" -> screen?.startsWith("android.widget.") == false
     else -> screen != "android.widget.ImageView"
 }
+
+/** Kabar layar mati masih berlaku. Yang terlambat hanya dipakai kalau HP-nya terkunci dan belum sempat ditangani. */
+fun screenWentOff(awake: Boolean, locked: Boolean, keyguard: Boolean) = !awake || !locked && keyguard

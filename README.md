@@ -94,18 +94,20 @@ App ini tidak punya izin internet, jadi tidak bisa mengirim apa pun.
 | Ubah setelan sistem | Kecerahan, rotasi, kunci otomatis |
 | Jangan Ganggu | Saklar Jangan Ganggu |
 | Bluetooth | Daftar perangkat |
-| Shizuku saja | Mematikan panel bawaan, saklar langsung, menutup app, dan selama terkunci mendengarkan tombol daya supaya menu daya tetap bisa muncul |
+| Shizuku saja | Mematikan panel bawaan, saklar langsung, menutup app, dan selama terkunci mendengarkan tombol daya supaya menu daya tetap bisa muncul. Di HP yang menahan sentuhan tepi bawah (XOS), layar sentuhnya dibaca langsung; hanya sentuhan yang mulai dari tepi bawah yang diteruskan ke Beranda, dan tidak ada yang disimpan |
 
 Potret layar hanya ada di memori. Catatan, susunan ikon, dan urutan app terbaru disimpan di HP.
 
 ## Keterbatasan
 
 - Sebagian app bank menolak jalan saat layanan aksesibilitas atau debugging aktif. Ini aturan app-nya. Dengan Shizuku, aksesibilitas tidak perlu menyala, tapi Shizuku sendiri memerlukan debugging.
-- Mematikan debugging ikut mematikan Shizuku (dicek di emulator). Panel dan gestur bawaan langsung kembali, layar utama Beranda tetap jalan, dan Shizuku harus dinyalakan lagi sesudahnya.
+- Mematikan debugging ikut mematikan Shizuku (dicek di emulator). Panel dan gestur bawaan langsung kembali, layar utama Beranda tetap jalan, dan Shizuku harus dinyalakan lagi sesudahnya. myBCA (dicoba 26 Desember 2026) terbuka sampai halaman masuk dengan debugging menyala dan panel Beranda aktif.
 - Fitur Shizuku memakai fungsi internal Android, jadi pembaruan sistem bisa merusaknya.
 - Status bar bawaan masih tampil di app lain.
 - Papan PIN tetap milik sistem.
-- Bagian Shizuku baru diuji di emulator (Android 17), belum di Infinix.
+- Bagian Shizuku diuji di emulator (Android 17) dan Infinix Note 50 Pro (XOS 16.3, Android 16). Telepon masuk, menu daya, dan alarm saat terkunci belum diuji di Infinix.
+- Di Infinix, mengganti mode USB (misalnya menyalakan tethering atau transfer file) ikut mematikan Shizuku. Panel bawaan kembali sampai Shizuku dijalankan lagi.
+- Di Infinix, kalau layar dinyalakan lagi kurang dari dua detik setelah dimatikan, kunci bawaan XOS terlihat sekitar satu detik sebelum kunci Beranda tampil.
 
 ## Untuk pengembang
 
@@ -123,7 +125,7 @@ Kotlin dengan View biasa, tanpa Compose. Tes logika dijalankan dengan:
 | Pusat kontrol | `ControlPanel`, `Radio` |
 | Notifikasi | `NotifService`, `NotificationList`, `Banner`, `NotificationDetail` |
 | Pemindah app | `AppSwitcher`, `RecentApps` |
-| Shizuku | `Kuasa` (di app), `KuasaService` dan `KuasaLayar` (proses shell), `TakeoverFlags` (aturannya) |
+| Shizuku | `Kuasa` (di app), `KuasaService`, `KuasaLayar`, dan `TouchReader` (proses shell), `TakeoverFlags` (aturannya) |
 | Kaca | `Glass`, `Blur`, `Wallpaper` |
 
 Folder `debloat/` berisi skrip PowerShell untuk menonaktifkan app bawaan lewat adb dan mengaktifkannya lagi. Tidak ada yang dihapus, dan tanpa `-Jalankan` skripnya hanya menampilkan rencana.
