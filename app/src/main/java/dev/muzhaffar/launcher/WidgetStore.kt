@@ -1,5 +1,7 @@
 package dev.muzhaffar.launcher
 
+import android.appwidget.AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL
+import android.appwidget.AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -53,3 +55,12 @@ fun widgetBlocks(list: List<PlacedWidget>): List<List<PlacedWidget>> {
 fun blockRows(block: List<PlacedWidget>): Int = if (block[0].builtin) 2 else block[0].rows
 
 private val PlacedWidget.builtin get() = provider.startsWith("builtin:")
+
+/**
+ * Apakah layar pengaturan widget harus dibuka sebelum widgetnya dipasang. Boleh dilewati hanya kalau pembuatnya
+ * bilang opsional dan widgetnya bisa diatur lagi nanti.
+ */
+fun needsSetup(hasScreen: Boolean, features: Int): Boolean {
+    val skippable = WIDGET_FEATURE_RECONFIGURABLE or WIDGET_FEATURE_CONFIGURATION_OPTIONAL
+    return hasScreen && features and skippable != skippable
+}

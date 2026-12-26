@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -20,7 +21,10 @@ import java.io.File
 private const val CLOCK = "builtin:clock"
 private const val CALENDAR = "builtin:calendar"
 private const val REQ_PICK = 101
-private const val REQ_BIND = 102
+private const val REQ_SETUP = 102
+
+/** Mengatur ulang widget yang sudah terpasang; hasilnya tidak mengubah susunan. */
+private const val REQ_EDIT = 103
 
 /** Semua urusan widget halaman pertama: pasang, ubah ukuran, urutkan, hapus, gambar. */
 class Widgets(private val activity: Activity, private val onChanged: () -> Unit) {
@@ -28,6 +32,9 @@ class Widgets(private val activity: Activity, private val onChanged: () -> Unit)
     val host = AppWidgetHost(activity, 1024)
     private val manager = AppWidgetManager.getInstance(activity)
     private val file = File(activity.filesDir, "widgets.json")
+
+    /** Nomor widget yang sedang dipilih atau diatur, belum dipasang di Beranda. */
+    private var pending = -1
 
     /** Tidak lebih dari lima baris, supaya selalu ada sisa satu baris ikon. */
     private val maxRows = HomeModel.ROWS - 1
@@ -120,9 +127,15 @@ class Widgets(private val activity: Activity, private val onChanged: () -> Unit)
 
     private fun menu(w: PlacedWidget) {
         val builtin = w.provider.startsWith("builtin:")
-        val actions = arrayOf("Pindah ke atas", "Pindah ke bawah", "Hapus widget") +
+        val info = if (builtin) null else manager.getAppWidgetInfo(w.id)
+        val editable = info?.configure != null && info.widgetFeatures and WIDGET_FEATURE_RECONFIGURABLE != 0
+        val actions = (if (editable) arrayOf("Edit widget") else emptyArray()) + arrayOf("Pindah ke atas", "Pindah ke bawah", "Hapus widget") +
             if (builtin) emptyArray() else arrayOf("Perbesar", "Perkecil")
         AlertDialog.Builder(activity).setTitle("Widget").setItems(actions) { _, which ->
+            if (actions[which] == "Edit widget") {
+                setup(w.id, REQ_EDIT)
+                return@setItems
+            }
             val all = list().toMutableList()
             val i = all.indexOfFirst { it.id == w.id }
             if (i < 0) return@setItems
@@ -155,6 +168,7 @@ class Widgets(private val activity: Activity, private val onChanged: () -> Unit)
                 1 -> add(PlacedWidget(nextBuiltinId(), CALENDAR, 2))
                 else -> {
                     val id = host.allocateAppWidgetId()
+                    pending = id
                     val pick = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK)
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                     activity.startActivityForResult(pick, REQ_PICK)
@@ -179,25 +193,28 @@ class Widgets(private val activity: Activity, private val onChanged: () -> Unit)
     }
 
     fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != REQ_PICK && requestCode != REQ_BIND) return
-        val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
+        if (requestCode != REQ_PICK && requestCode != REQ_SETUP) return
+        // Saat dibatalkan, sebagian layar tidak mengirim balik nomornya.
+        val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)?.takeIf { it != -1 } ?: pending
+        pending = -1
         if (id == -1) return
         val info = manager.getAppWidgetInfo(id)
-        if (resultCode != Activity.RESULT_OK || (requestCode == REQ_PICK && info == null)) {
+        if (resultCode != Activity.RESULT_OK || info == null) {
             host.deleteAppWidgetId(id)
             return
         }
-        if (info == null) return
-        if (requestCode == REQ_PICK && !manager.bindAppWidgetIdIfAllowed(id, info.provider)) {
-            // Izin bind belum ada: Android yang bertanya ke pengguna.
-            val bind = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
-            activity.startActivityForResult(bind, REQ_BIND)
-            return
+        // Pemilih widget Android sudah menyambungkannya. Meminta sambungan sekali lagi justru ditolak.
+        if (requestCode == REQ_PICK && needsSetup(info.configure != null, info.widgetFeatures)) {
+            pending = id
+            if (setup(id, REQ_SETUP)) return
+            pending = -1
         }
         // minHeight sudah dalam piksel; satu baris grid kira-kira 100dp.
         val rows = (info.minHeight / activity.dp(100) + 1).coerceIn(1, 3)
         add(PlacedWidget(id, info.provider.flattenToString(), rows))
     }
+
+    /** Membuka layar pengaturan milik widget. False kalau layarnya tidak bisa dibuka. */
+    private fun setup(id: Int, request: Int): Boolean =
+        runCatching { host.startAppWidgetConfigureActivityForResult(activity, id, 0, request, null) }.isSuccess
 }
