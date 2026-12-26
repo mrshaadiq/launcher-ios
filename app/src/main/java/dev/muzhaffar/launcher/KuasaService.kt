@@ -1,8 +1,10 @@
 package dev.muzhaffar.launcher
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.os.Binder
 import android.os.IBinder
+import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
@@ -36,6 +38,24 @@ class KuasaService : IKuasa.Stub() {
         // Ditolak separuh jalan: jangan tinggalkan panel bawaan mati sebagian.
         return runCatching { apply(what, what2) }.onFailure { runCatching { apply(0, 0) } }.isSuccess
     }
+
+    override fun radio(name: String, on: Boolean): Boolean = runCatching {
+        val process = ProcessBuilder(Radio.valueOf(name).command(on)).redirectErrorStream(true).start()
+        process.inputStream.use { it.readBytes() }
+        process.waitFor(5, TimeUnit.SECONDS) && process.exitValue() == 0
+    }.getOrDefault(false)
+
+    override fun closeApp(pkg: String): Boolean = runCatching {
+        val manager = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)!!
+        val recents = manager.javaClass.getMethod("getRecentTasks", Int::class.java, Int::class.java, Int::class.java)
+            .invoke(manager, 100, ActivityManager.RECENT_WITH_EXCLUDED, 0)!!
+        val tasks = recents.javaClass.getMethod("getList").invoke(recents) as List<*>
+        val remove = manager.javaClass.getMethod("removeTask", Int::class.java)
+        tasks.filterIsInstance<ActivityManager.RecentTaskInfo>()
+            .filter { it.baseIntent.component?.packageName == pkg }
+            .map { remove.invoke(manager, it.taskId) as Boolean }
+            .let { it.isNotEmpty() && it.all { done -> done } }
+    }.getOrDefault(false)
 
     override fun destroy() {
         runCatching { apply(0, 0) }

@@ -10,6 +10,7 @@ import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import java.util.concurrent.Executors
 import rikka.shizuku.Shizuku
 
 /**
@@ -32,6 +33,10 @@ object Kuasa {
     private var service: IKuasa? = null
     private var binding = false
     private var wanted = TakeoverFlags.NONE
+
+    /** Prosesnya dibutuhkan untuk saklar atau menutup app, walau tidak ada panel yang dimatikan. */
+    private var needed = false
+    private val worker = Executors.newSingleThreadExecutor()
 
     /** Panel bawaan sedang benar-benar mati, bukan cuma diminta mati. */
     var holding = false
@@ -78,6 +83,35 @@ object Kuasa {
     /** Diingat walau belum siap, lalu diterapkan begitu Shizuku tersambung. */
     fun apply(context: Context, flags: TakeoverFlags) {
         wanted = flags
+        listen(context)
+        sync()
+    }
+
+    /** Menyiapkan sambungan supaya [ready] secepatnya. Tidak berpengaruh tanpa Shizuku. */
+    fun connect(context: Context) {
+        needed = true
+        listen(context)
+        sync()
+    }
+
+    val ready get() = service != null
+
+    /** Mengubah saklar. False kalau belum tersambung; hasilnya dikirim ke [done] di thread utama. */
+    fun radio(radio: Radio, on: Boolean, done: (Boolean) -> Unit): Boolean = run({ it.radio(radio.name, on) }, done)
+
+    /** Menutup app sungguhan. False kalau belum tersambung. */
+    fun closeApp(pkg: String): Boolean = run({ it.closeApp(pkg) }) {}
+
+    private fun run(task: (IKuasa) -> Boolean, done: (Boolean) -> Unit): Boolean {
+        val target = service ?: return false
+        worker.execute {
+            val ok = runCatching { task(target) }.getOrDefault(false)
+            main.post { done(ok) }
+        }
+        return true
+    }
+
+    private fun listen(context: Context) {
         if (app == null) {
             app = context.applicationContext
             Shizuku.addBinderReceivedListenerSticky({ changed() }, main)
@@ -89,7 +123,6 @@ object Kuasa {
             }, main)
             Shizuku.addRequestPermissionResultListener({ _, _ -> changed() }, main)
         }
-        sync()
     }
 
     private fun changed() {
@@ -100,8 +133,8 @@ object Kuasa {
     private fun sync() {
         val context = app ?: return
         if (service != null) return send()
-        // Prosesnya baru dibuat kalau memang ada yang harus dimatikan.
-        if (binding || wanted == TakeoverFlags.NONE || state(context) != State.SIAP) return
+        // Prosesnya baru dibuat kalau memang ada pekerjaannya.
+        if (binding || (wanted == TakeoverFlags.NONE && !needed) || state(context) != State.SIAP) return
         val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
         val args = Shizuku.UserServiceArgs(ComponentName(context, KuasaService::class.java))
             .daemon(false).tag("kuasa").processNameSuffix("kuasa").version(version)

@@ -27,6 +27,9 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -60,6 +63,7 @@ class ControlPanel(
     private var torchOn = false
     private var torchButton: ImageView? = null
     private val rows = ArrayList<View>()
+    private val status by lazy { StatusBar(ctx) }
     private lateinit var column: LinearLayout
     private var expanded: View? = null
     override val busy get() = expanded != null
@@ -83,11 +87,14 @@ class ControlPanel(
     override fun start() {
         if (flashId != null) cameraManager.registerTorchCallback(ctx.mainExecutor, torchCallback)
         controller?.registerCallback(mediaCallback)
+        Kuasa.connect(ctx)
+        for (t in toggles) if (t.key != null) ctx.contentResolver.registerContentObserver(Settings.Global.getUriFor(t.key), false, radioObserver)
     }
 
     override fun stop() {
         if (flashId != null) cameraManager.unregisterTorchCallback(torchCallback)
         controller?.unregisterCallback(mediaCallback)
+        ctx.contentResolver.unregisterContentObserver(radioObserver)
     }
 
     /** Baris modul mekar beruntun dari atas; ditarik lewat batas, jaraknya meregang. */
@@ -108,7 +115,7 @@ class ControlPanel(
             clipToPadding = false
             setPadding(ctx.dp(37), 0, ctx.dp(37), 0)
         }
-        column.addView(StatusBar(ctx), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.statusBarHeight()).apply {
+        column.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.statusBarHeight()).apply {
             marginStart = -ctx.dp(37)
             marginEnd = -ctx.dp(37)
         })
@@ -180,28 +187,75 @@ class ControlPanel(
         if (glass == null) panelCard(ctx, (radius / ctx.dp(1)).toInt(), Tokens.GLASS_MEDIUM)
         else GlassDrawable(view, radius, 0.13f) { glass }
 
-    /** [on] null berarti keadaannya tidak diketahui. */
-    private class Toggle(val icon: Int, val name: String, val on: Boolean?, val color: Int, val intent: Intent)
+    /** [on] null berarti keadaannya tidak diketahui. [radio] diisi kalau bisa diubah langsung lewat Kuasa. */
+    private class Toggle(
+        val icon: Int, val name: String, on: Boolean?, val color: Int, val intent: Intent,
+        val radio: Radio? = null, val key: String? = null
+    ) {
+        /** Tombol kecil dan versi bentangnya sama-sama ikut berubah. */
+        val faces = ArrayList<(Boolean?) -> Unit>()
+        var on: Boolean? = on
+            set(value) {
+                if (field == value) return
+                field = value
+                faces.forEach { it(value) }
+            }
+    }
+
+    private fun global(key: String) = runCatching { Settings.Global.getInt(ctx.contentResolver, key, 0) }.getOrDefault(0)
+
+    /** Keadaan asli dari sistem, juga kalau diubah dari tempat lain atau perintahnya ternyata gagal. */
+    private fun readRadios() {
+        for (t in toggles) if (t.key != null) t.on = radioOn(global(t.key))
+    }
+
+    private val radioObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            readRadios()
+            // Sambungannya baru benar-benar putus atau jadi beberapa saat setelah setelannya berubah.
+            for (wait in longArrayOf(300, 1500, 4000)) status.postInvalidateDelayed(wait)
+        }
+    }
 
     private val toggles: List<Toggle> by lazy {
-        fun on(key: String) = runCatching { Settings.Global.getInt(ctx.contentResolver, key, 0) != 0 }.getOrDefault(false)
+        fun on(key: String) = radioOn(global(key))
         listOf(
             Toggle(R.drawable.ic_cc_airplane, "Mode Pesawat", on(Settings.Global.AIRPLANE_MODE_ON), ORANGE,
-                Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)),
+                Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS), Radio.PESAWAT, Settings.Global.AIRPLANE_MODE_ON),
             Toggle(R.drawable.ic_cc_data, "Data Seluler", on("mobile_data"), GREEN,
                 Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)),
-            Toggle(R.drawable.ic_cc_wifi, "Wi-Fi", on(Settings.Global.WIFI_ON), BLUE, Intent(Settings.Panel.ACTION_WIFI)),
+            Toggle(R.drawable.ic_cc_wifi, "Wi-Fi", on(Settings.Global.WIFI_ON), BLUE, Intent(Settings.Panel.ACTION_WIFI),
+                Radio.WIFI, Settings.Global.WIFI_ON),
             Toggle(R.drawable.ic_cc_bluetooth, "Bluetooth", on(Settings.Global.BLUETOOTH_ON), BLUE,
-                Intent(Settings.ACTION_BLUETOOTH_SETTINGS)),
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS), Radio.BLUETOOTH, Settings.Global.BLUETOOTH_ON),
             Toggle(R.drawable.ic_cc_nfc, "NFC", ctx.getSystemService(NfcManager::class.java)?.defaultAdapter?.isEnabled == true, BLUE,
                 Intent(Settings.Panel.ACTION_NFC)),
             Toggle(R.drawable.ic_cc_hotspot, "Hotspot", hotspotOn(sharedConnections(ctx)), GREEN, Intent(Settings.ACTION_WIRELESS_SETTINGS))
         )
     }
 
-    private fun toggleButton(t: Toggle) = round(t.icon, t.name) { open(t.intent) }.also { paint(it, t.on == true, t.color, Color.WHITE, inCard = true) }
+    private fun toggleButton(t: Toggle) = round(t.icon, t.name) { flip(t) }.also { view ->
+        val show = { on: Boolean? -> paint(view, on == true, t.color, Color.WHITE, inCard = true) }
+        show(t.on)
+        t.faces += show
+    }
 
-    /** Kartu 2x2: mode pesawat, data, Wi-Fi, Bluetooth. Ketukan membuka layar sistemnya, ditahan membentang. */
+    /** Langsung berubah kalau Kuasa tersambung, selain itu membuka layar sistemnya. */
+    private fun flip(t: Toggle) {
+        val next = t.on != true
+        if (t.radio == null || !Kuasa.radio(t.radio, next) { ok -> if (!ok) refused(t) }) return open(t.intent)
+        t.on = next
+    }
+
+    private fun refused(t: Toggle) {
+        readRadios()
+        toast("${t.name} tidak bisa diubah")
+    }
+
+    /**
+     * Kartu 2x2: mode pesawat, data, Wi-Fi, Bluetooth. Ditahan membentang; di versi bentang, menahan satu tombol
+     * membuka layar sistemnya, misalnya untuk memilih jaringan.
+     */
     private fun connectivity(): Pair<View, Int> {
         val size = (double - ctx.dp(42)) / 2
         val card = card().apply { setPadding(ctx.dp(14), ctx.dp(14), ctx.dp(14), ctx.dp(14)) }
@@ -240,9 +294,20 @@ class ControlPanel(
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                 }
-                cell.addView(toggleButton(toggle), LinearLayout.LayoutParams(ctx.dp(62), ctx.dp(62)).apply { bottomMargin = ctx.dp(8) })
+                cell.addView(toggleButton(toggle).apply {
+                    setOnLongClickListener {
+                        open(toggle.intent)
+                        true
+                    }
+                }, LinearLayout.LayoutParams(ctx.dp(62), ctx.dp(62)).apply { bottomMargin = ctx.dp(8) })
                 cell.addView(label(toggle.name, 14f, Color.WHITE))
-                if (toggle.on != null) cell.addView(label(if (toggle.on) "Nyala" else "Mati", 13f, Color.argb(160, 255, 255, 255)))
+                if (toggle.on != null) {
+                    val state = label("", 13f, Color.argb(160, 255, 255, 255))
+                    val show = { on: Boolean? -> state.text = if (on == true) "Nyala" else "Mati" }
+                    show(toggle.on)
+                    toggle.faces += show
+                    cell.addView(state)
+                }
                 row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
             large.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)

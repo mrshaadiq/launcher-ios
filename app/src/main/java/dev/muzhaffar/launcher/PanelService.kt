@@ -425,6 +425,7 @@ class PanelService : AccessibilityService() {
 
     private fun showSwitcher() {
         if (switcher != null) return
+        Kuasa.connect(this)
         removeMirror()
         val front = current
         val view = AppSwitcher(ContextThemeWrapper(this, R.style.Theme_Beranda), RecentApps.list.toList(),
@@ -528,6 +529,8 @@ class PanelService : AccessibilityService() {
     }
 
     private fun beginPull(control: Boolean) {
+        // Panel lama masih meluncur menutup: tarikan baru langsung menggantikannya.
+        if (frame?.closing == true && restoring == null) removePanel()
         if (frame != null || opening) return
         pull = 0f
         val themed = ContextThemeWrapper(this, R.style.Theme_Beranda)

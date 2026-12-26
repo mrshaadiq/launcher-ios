@@ -1,6 +1,7 @@
 package dev.muzhaffar.launcher
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.pm.LauncherApps
@@ -270,11 +271,12 @@ class AppSwitcher(
         return true
     }
 
-    /** Kartu terlempar ke atas, sisanya merapat. Aplikasinya sendiri tidak dimatikan; Android melarangnya. */
+    /** Kartu terlempar ke atas, sisanya merapat. App-nya ikut ditutup kalau Kuasa tersambung; tanpa itu Android melarangnya. */
     private fun discard(card: Card) {
         val index = cards.indexOf(card)
         if (index < 0) return
         RecentApps.remove(context, card.app)
+        quit(card.app)
         card.holder.animate().translationY(-screenH.toFloat()).setDuration(260)
             .setInterpolator(android.view.animation.PathInterpolator(0.32f, 0.72f, 0f, 1f))
             .withEndAction { removeView(card.holder) }
@@ -299,6 +301,17 @@ class AppSwitcher(
             close.animateToFinalPosition(0f)
         }
         place()
+    }
+
+    private fun quit(app: RecentApp) {
+        if (app.component.packageName != context.packageName) {
+            Kuasa.closeApp(app.component.packageName)
+            return
+        }
+        // Catatan dan Pengaturan satu proses dengan Beranda: cukup jendelanya yang ditutup.
+        context.getSystemService(ActivityManager::class.java).appTasks
+            .filter { it.taskInfo.baseIntent.component?.className == app.component.className }
+            .forEach { it.finishAndRemoveTask() }
     }
 
     /** Kartu membesar memenuhi layar, lalu aplikasinya muncul persis di atasnya. */

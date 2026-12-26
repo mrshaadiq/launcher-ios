@@ -58,7 +58,8 @@ class PanelFrame(
         else context.dp(280).toFloat()
 
     private var progress = 0f
-    private var closing = false
+    var closing = false
+        private set
     private val spring = SpringAnimation(FloatValueHolder(0f)).apply {
         minimumVisibleChange = 0.001f
         spring = SpringForce(1f)
