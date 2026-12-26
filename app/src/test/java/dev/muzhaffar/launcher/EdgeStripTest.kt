@@ -20,4 +20,14 @@ class EdgeStripTest {
     fun `layar mendatar tidak memakai garis`() {
         assertNull(edgeStrip(statusBar = 132, wanted = 63, landscape = true))
     }
+
+    @Test
+    fun `panel bawaan mati, garis memenuhi status bar dari tepi teratas`() {
+        assertEquals(0 until 132, edgeStrip(statusBar = 132, wanted = 63, landscape = false, taken = true))
+    }
+
+    @Test
+    fun `layar mendatar tetap tanpa garis walau panel bawaan mati`() {
+        assertNull(edgeStrip(statusBar = 132, wanted = 63, landscape = true, taken = true))
+    }
 }

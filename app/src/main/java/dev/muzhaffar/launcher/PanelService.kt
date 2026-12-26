@@ -36,9 +36,14 @@ import java.util.concurrent.Executors
 /**
  * Letak garis penarik panel, dari atas layar. Menumpang di bagian bawah status bar, jadi ketukan ke app di bawahnya
  * tidak pernah tertelan, dan sisa di atasnya tetap milik panel sistem. Null saat mendatar: game dan video jangan terganggu.
+ * Kalau panel bawaan sudah mati ([taken]), seluruh status bar jadi milik Beranda, mulai dari tepi teratas.
  */
-fun edgeStrip(statusBar: Int, wanted: Int, landscape: Boolean): IntRange? =
-    if (landscape) null else statusBar - minOf(wanted, statusBar * 2 / 3) until statusBar
+fun edgeStrip(statusBar: Int, wanted: Int, landscape: Boolean, taken: Boolean = false): IntRange? =
+    when {
+        landscape -> null
+        taken -> 0 until statusBar
+        else -> statusBar - minOf(wanted, statusBar * 2 / 3) until statusBar
+    }
 
 /**
  * Menangkap geseran dari tepi atas layar dan menampilkan panel: separuh kanan = pusat kontrol,
@@ -105,6 +110,10 @@ class PanelService : AccessibilityService() {
 
     private var windowManager: WindowManager? = null
     private var strip: View? = null
+    private var stripAt: IntRange? = null
+
+    /** Layar mati atau terkunci: panel bawaan harus hidup supaya layar PIN normal. */
+    private var locked = false
     private var frame: PanelFrame? = null
     private var opening = false
 
@@ -119,10 +128,17 @@ class PanelService : AccessibilityService() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_USER_PRESENT -> removeLock()
+                Intent.ACTION_USER_PRESENT -> {
+                    removeLock()
+                    lockChanged(false)
+                }
                 // Belum sempat terkunci waktu dinyalakan lagi: jangan menutupi HP yang terbuka.
-                Intent.ACTION_SCREEN_ON -> if (!keyguard.isKeyguardLocked) removeLock()
+                Intent.ACTION_SCREEN_ON -> if (!keyguard.isKeyguardLocked) {
+                    removeLock()
+                    lockChanged(false)
+                }
                 Intent.ACTION_SCREEN_OFF -> {
+                    lockChanged(true)
                     restoring = null
                     removePanel()
                     removeSwitcher()
@@ -193,17 +209,39 @@ class PanelService : AccessibilityService() {
             addAction(Intent.ACTION_USER_PRESENT)
         })
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, handler)
+        locked = keyguard.isKeyguardLocked
+        Kuasa.onChanged = { placeStrip() }
+        NotifService.onConnection = { updateTakeover() }
         applyEnabled()
+    }
+
+    private fun lockChanged(now: Boolean) {
+        locked = now
+        updateTakeover()
+    }
+
+    private val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    /** Panel bawaan dimatikan selama panel Beranda bisa menggantikannya, lalu garis penarik menyesuaikan. */
+    private fun updateTakeover() {
+        Kuasa.apply(this, panelFlags(Prefs.panelEnabled(this), NotifService.instance != null, locked, landscape))
+        placeStrip()
     }
 
     /** Garis tepi dipasang hanya kalau pusat kontrol aktif di pengaturan launcher. */
     private fun applyEnabled() {
         if (!Prefs.panelEnabled(this)) removePanel()
+        updateTakeover()
+    }
+
+    private fun placeStrip() {
+        val at = if (Prefs.panelEnabled(this)) edgeStrip(statusBarHeight(), dp(24), landscape, Kuasa.holding) else null
+        // Letaknya sama: jangan diganti, siapa tahu jari sedang menarik dari sana.
+        if (at == stripAt) return
         strip?.let { windowManager?.removeView(it) }
         strip = null
-        if (!Prefs.panelEnabled(this)) return
-        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        edgeStrip(statusBarHeight(), dp(24), landscape)?.let { addStrip(it) }
+        stripAt = at
+        at?.let { addStrip(it) }
     }
 
     /** Layar diputar: garisnya disembunyikan atau dipasang lagi. */
@@ -419,6 +457,10 @@ class PanelService : AccessibilityService() {
 
     override fun onDestroy() {
         running = null
+        Kuasa.onChanged = null
+        NotifService.onConnection = null
+        // Tanpa layanan ini tidak ada panel Beranda, jadi panel bawaan harus kembali.
+        Kuasa.apply(this, TakeoverFlags.NONE)
         handler.removeCallbacksAndMessages(null)
         worker.shutdown()
         removeSwitcher()

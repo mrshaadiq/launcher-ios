@@ -16,6 +16,7 @@ class NotifService : NotificationListenerService() {
         active.clear()
         activeNotifications?.forEach { add(it) }
         changed()
+        onConnection?.invoke()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -39,11 +40,13 @@ class NotifService : NotificationListenerService() {
         instance = null
         active.clear()
         changed()
+        onConnection?.invoke()
         reconnect(this)
     }
 
     override fun onDestroy() {
         instance = null
+        onConnection?.invoke()
         super.onDestroy()
     }
 
@@ -57,6 +60,9 @@ class NotifService : NotificationListenerService() {
 
         /** Dipanggil tiap daftar berubah. Panel memasang ini saat terbuka. */
         var onChanged: (() -> Unit)? = null
+
+        /** Dipanggil saat akses notifikasi tersambung atau terputus. */
+        var onConnection: (() -> Unit)? = null
 
         /** Tidak berpengaruh kalau masih tersambung atau izinnya sudah dicabut. */
         fun reconnect(context: Context) {

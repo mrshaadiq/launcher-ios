@@ -16,7 +16,7 @@ class KuasaService : IKuasa.Stub() {
     private var owner: IBinder? = null
 
     /** Beranda mati: kembalikan semuanya. */
-    private val ownerGone = IBinder.DeathRecipient { apply(0, 0) }
+    private val ownerGone = IBinder.DeathRecipient { runCatching { apply(0, 0) } }
 
     private val statusBar: Any by lazy {
         val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
@@ -26,18 +26,19 @@ class KuasaService : IKuasa.Stub() {
     }
 
     @Synchronized
-    override fun hold(owner: IBinder, what: Int, what2: Int) {
+    override fun hold(owner: IBinder, what: Int, what2: Int): Boolean {
         if (this.owner !== owner) {
             this.owner?.unlinkToDeath(ownerGone, 0)
             // Pemilik yang sudah mati melempar di sini, jadi tidak ada yang sempat dimatikan.
             owner.linkToDeath(ownerGone, 0)
             this.owner = owner
         }
-        apply(what, what2)
+        // Ditolak separuh jalan: jangan tinggalkan panel bawaan mati sebagian.
+        return runCatching { apply(what, what2) }.onFailure { runCatching { apply(0, 0) } }.isSuccess
     }
 
     override fun destroy() {
-        apply(0, 0)
+        runCatching { apply(0, 0) }
         exitProcess(0)
     }
 

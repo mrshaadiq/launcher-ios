@@ -138,7 +138,7 @@ class SettingsContent(private val host: SettingsActivity) {
             Kuasa.State.TIDAK_TERPASANG -> "Pasang Shizuku"
             Kuasa.State.TIDAK_JALAN -> "Shizuku Mati"
             Kuasa.State.BELUM_DIIZINKAN -> "Beri Izin"
-            Kuasa.State.SIAP -> "Siap"
+            Kuasa.State.SIAP -> if (Kuasa.holding) "Aktif" else "Siap"
         }
     }) {
         val next = Kuasa.next(host)
