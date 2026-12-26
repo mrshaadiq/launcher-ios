@@ -71,6 +71,9 @@ class HomeActivity : Activity() {
     companion object {
         private var shown: HomeActivity? = null
 
+        /** Sejauh ini Beranda mundur waktu kartu app mulai menyusut pulang. */
+        private const val APART = 0.43f
+
         /** Potret buram Beranda untuk latar pemindah app. */
         fun picture(): Bitmap? = shown?.snapshot()
 
@@ -171,6 +174,11 @@ class HomeActivity : Activity() {
         NotifService.reconnect(this)
         PanelService.onHome()
         val left = PanelService.takeLeft()
+        if (PanelService.landing) {
+            glide(left)
+            root.postDelayed({ returning = false }, 400)
+            return
+        }
         returnToIcon(left)
         if (left != null && returning) {
             PanelService.mirror(root) { collapseLaunch() }
@@ -242,19 +250,7 @@ class HomeActivity : Activity() {
 
     /** Kartu di antara ikon dan layar penuh, sudah terpasang di atas Beranda. */
     private fun card(component: android.content.ComponentName, box: IconCell): LaunchOverlay {
-        val at = IntArray(2)
-        box.icon.getLocationInWindow(at)
-        // Ikon sedang mengecil karena ditekan; pakai ukuran aslinya.
-        val cx = at[0] + box.icon.width * box.scaleX / 2
-        val cy = at[1] + box.icon.height * box.scaleY / 2
-        val half = box.icon.width / 2f
-        return LaunchOverlay(this, box.iconBitmap, RecentApps.snapshot(component), RectF(cx - half, cy - half, cx + half, cy + half)) { t ->
-            // Beranda menjauh sedikit di belakang kartu, dan mendekat lagi saat kembali.
-            val s = mix(1f, 0.9f, t.coerceIn(0f, 1f))
-            content.scaleX = s
-            content.scaleY = s
-            content.alpha = 1f - part(t, 0.35f, 1f)
-        }.also {
+        return LaunchOverlay(this, box.iconBitmap, RecentApps.snapshot(component), iconRect(box)) { recede(it) }.also {
             root.addView(it)
             // Saat pulang jendela ini belum ditata ulang sistem, sedangkan kartunya harus langsung tampak.
             it.layout(0, 0, root.width, root.height)
@@ -282,6 +278,41 @@ class HomeActivity : Activity() {
         content.scaleX = 1f
         content.scaleY = 1f
         launch = card(app.component, box).also { it.prepareClose() }
+    }
+
+    /** Pulang lewat gestur milik Beranda: kartunya masih di jendela layanan, di sini cukup menunjukkan letak ikonnya. */
+    private fun glide(app: RecentApp?) {
+        launch?.let { root.removeView(it) }
+        launch = null
+        root.removeCallbacks(launchTimeout)
+        recede(0f)
+        val box = app?.component?.flattenToString()?.let { findCell(pager, it) ?: findCell(dockRow, it) }
+        val target = box?.let { iconRect(it) }
+        recede(APART)
+        if (box == null) content.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(350)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+        PanelService.land(root, target, box?.iconBitmap, { recede(it * APART) }) {
+            if (box != null) recede(0f)
+            GlassDrawable.invalidateTree(content)
+        }
+    }
+
+    /** Beranda menjauh sedikit di belakang kartu, dan mendekat lagi saat kembali. */
+    private fun recede(t: Float) {
+        val s = mix(1f, 0.9f, t.coerceIn(0f, 1f))
+        content.scaleX = s
+        content.scaleY = s
+        content.alpha = 1f - part(t, 0.35f, 1f)
+    }
+
+    /** Letak ikon di layar. Ikonnya mungkin sedang mengecil karena ditekan; yang dipakai ukuran aslinya. */
+    private fun iconRect(box: IconCell): RectF {
+        val at = IntArray(2)
+        box.icon.getLocationInWindow(at)
+        val cx = at[0] + box.icon.width * box.scaleX / 2
+        val cy = at[1] + box.icon.height * box.scaleY / 2
+        val half = box.icon.width / 2f
+        return RectF(cx - half, cy - half, cx + half, cy + half)
     }
 
     private fun findCell(view: View, id: String): IconCell? {

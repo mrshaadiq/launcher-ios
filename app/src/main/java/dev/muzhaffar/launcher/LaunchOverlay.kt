@@ -44,6 +44,9 @@ class LaunchOverlay(
         if (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
             Color.rgb(18, 18, 18) else Color.WHITE
 
+    /** Letak kartu saat jari melepasnya. Null: kartunya berangkat dari layar penuh. */
+    var start: RectF? = null
+
     private var progress = 0f
     private var spring: SpringAnimation? = null
 
@@ -63,7 +66,7 @@ class LaunchOverlay(
     /** Aplikasinya sendiri sudah menyusut oleh sistem; kartu meneruskan dari ukuran itu ke ikon. */
     fun prepareClose() {
         spring?.cancel()
-        progress = 0.43f
+        progress = if (start == null) 0.43f else 1f
         onStep(progress)
         invalidate()
     }
@@ -94,13 +97,14 @@ class LaunchOverlay(
         val h = height.toFloat()
         // Lebar mendahului tinggi sedikit, jadi kartunya terasa mekar dari ikon.
         val tw = 1f - (1f - t) * (1f - t * 0.25f)
-        val cx = mix(from.centerX(), w / 2, t)
-        val cy = mix(from.centerY(), h / 2, t)
-        val hw = mix(from.width(), w, tw) / 2
-        val hh = mix(from.height(), h, t) / 2
+        val far = start
+        val cx = mix(from.centerX(), far?.centerX() ?: (w / 2), t)
+        val cy = mix(from.centerY(), far?.centerY() ?: (h / 2), t)
+        val hw = mix(from.width(), far?.width() ?: w, tw) / 2
+        val hh = mix(from.height(), far?.height() ?: h, t) / 2
         if (hw <= 0 || hh <= 0) return
         rect.set(cx - hw, cy - hh, cx + hw, cy + hh)
-        val radius = mix(from.width() * 0.25f, screenRadius, part(t, 0f, 0.6f)).coerceAtMost(minOf(hw, hh))
+        val radius = mix(from.width() * 0.25f, screenRadius * (far?.let { it.width() / w } ?: 1f), part(t, 0f, 0.6f)).coerceAtMost(minOf(hw, hh))
 
         val fade = 1f - part(t, 0.08f, 0.38f)
         paint.color = back

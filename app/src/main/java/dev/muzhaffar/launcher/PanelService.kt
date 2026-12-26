@@ -14,6 +14,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -90,8 +91,16 @@ class PanelService : AccessibilityService() {
             running?.addMirror(home, onShown) ?: onShown()
         }
 
+        /** Gestur milik Beranda sendiri sedang membawa pulang sebuah kartu, menunggu [land]. */
+        val landing get() = running?.gesture?.landing == true
+
+        /** Beranda siap: kartunya menyusut ke ikon di [target], atau memudar kalau ikonnya tidak tampil. */
+        fun land(home: View, target: RectF?, icon: Bitmap?, onStep: (Float) -> Unit, onEnd: () -> Unit) {
+            running?.landCard(home, target, icon, onStep, onEnd) ?: onEnd()
+        }
+
         fun homeVisible() {
-            running?.apply { if (mirror?.home != null) handler.postDelayed(unmirror, 50) }
+            running?.apply { if (gesture?.landing != true && mirror?.home != null) handler.postDelayed(unmirror, 50) }
         }
 
         /** PIN dibatalkan: lapisan kunci kembali. App di baliknya ikut melapor sebentar, itu bukan tanda untuk menyingkir. */
@@ -122,7 +131,10 @@ class PanelService : AccessibilityService() {
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Prefs.PANEL_ENABLED) applyEnabled()
-        if (key == Prefs.SWITCHER_ENABLED && !Prefs.switcherEnabled(this)) RecentApps.forget(this)
+        if (key == Prefs.SWITCHER_ENABLED) {
+            if (!Prefs.switcherEnabled(this)) RecentApps.forget(this)
+            updateTakeover()
+        }
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -142,6 +154,7 @@ class PanelService : AccessibilityService() {
                     restoring = null
                     removePanel()
                     removeSwitcher()
+                    gesture?.finish()
                     removeMirror()
                     handler.removeCallbacksAndMessages(null)
                     if (!Prefs.lockEnabled(context)) return
@@ -210,7 +223,7 @@ class PanelService : AccessibilityService() {
         })
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, handler)
         locked = keyguard.isKeyguardLocked
-        Kuasa.onChanged = { placeStrip() }
+        Kuasa.onChanged = { placeStrips() }
         NotifService.onConnection = { updateTakeover() }
         applyEnabled()
     }
@@ -222,10 +235,22 @@ class PanelService : AccessibilityService() {
 
     private val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    /** Panel bawaan dimatikan selama panel Beranda bisa menggantikannya, lalu garis penarik menyesuaikan. */
+    /** Panel dan gestur bawaan dimatikan selama Beranda bisa menggantikannya, lalu garis-garis penarik menyesuaikan. */
     private fun updateTakeover() {
-        Kuasa.apply(this, panelFlags(Prefs.panelEnabled(this), NotifService.instance != null, locked, landscape))
+        Kuasa.apply(this, panelFlags(Prefs.panelEnabled(this), NotifService.instance != null, locked, landscape) +
+            gestureFlags(Prefs.switcherEnabled(this), Setup.isHome(this), swipeNavigation(), locked, landscape))
+        placeStrips()
+    }
+
+    /** Navigasi Android memakai gestur (2), bukan tiga tombol (0) atau dua tombol (1). */
+    private fun swipeNavigation(): Boolean {
+        val id = resources.getIdentifier("config_navBarInteractionMode", "integer", "android")
+        return id != 0 && resources.getInteger(id) == 2
+    }
+
+    private fun placeStrips() {
         placeStrip()
+        placeGesture()
     }
 
     /** Garis tepi dipasang hanya kalau pusat kontrol aktif di pengaturan launcher. */
@@ -235,7 +260,7 @@ class PanelService : AccessibilityService() {
     }
 
     private fun placeStrip() {
-        val at = if (Prefs.panelEnabled(this)) edgeStrip(statusBarHeight(), dp(24), landscape, Kuasa.holding) else null
+        val at = if (Prefs.panelEnabled(this)) edgeStrip(statusBarHeight(), dp(24), landscape, Kuasa.held.takesPanel) else null
         // Letaknya sama: jangan diganti, siapa tahu jari sedang menarik dari sana.
         if (at == stripAt) return
         strip?.let { windowManager?.removeView(it) }
@@ -250,6 +275,110 @@ class PanelService : AccessibilityService() {
         if (windowManager != null) applyEnabled()
     }
 
+    // ---- Gestur bawah ----
+
+    private var gesture: HomeGesture? = null
+
+    /** Pemindah app yang dibuka gestur milik Beranda: Beranda sudah tampil di belakangnya. */
+    private var ownSwitcher = false
+
+    /** Hanya dipasang kalau gestur bawaan benar-benar mati, supaya tidak pernah ada dua. */
+    private fun placeGesture() {
+        if (Kuasa.held.takesGestures == (gesture != null)) return
+        gesture?.let {
+            gesture = null
+            windowManager?.removeView(it)
+            return
+        }
+        val view = HomeGesture(ContextThemeWrapper(this, R.style.Theme_Beranda), host)
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            dp(18),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM
+            fitInsetsTypes = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        windowManager?.addView(view, lp)
+        gesture = view
+        view.shown = !atHome
+    }
+
+    private var atHome = false
+        set(value) {
+            field = value
+            gesture?.shown = !value
+        }
+
+    private val host = object : GestureHost {
+        override val front get() = current
+        override val previous get() = RecentApps.list.firstOrNull { it !== current }
+
+        override fun screenshot(done: (Bitmap?) -> Unit) =
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                // Dibiarkan sebagai bitmap perangkat keras: tajam dan tanpa menyalin.
+                override fun onSuccess(screenshot: ScreenshotResult) =
+                    done(screenshot.hardwareBuffer.use { Bitmap.wrapHardwareBuffer(it, screenshot.colorSpace) })
+
+                override fun onFailure(errorCode: Int) = done(null)
+            })
+
+        override fun cover(view: View) {
+            handler.removeCallbacks(snap)
+            // Cermin Beranda harus di bawah kartunya, jadi dipasang lebih dulu.
+            armMirror()
+            handler.removeCallbacks(unmirror)
+            windowManager?.addView(view, overlay().apply {
+                flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            })
+        }
+
+        override fun uncover(view: View) {
+            windowManager?.removeView(view)
+            if (mirror?.home == null) removeMirror() else handler.postDelayed(unmirror, 120)
+        }
+
+        override fun goHome() {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+
+        override fun start(app: RecentApp) = this@PanelService.start(app)
+        override fun openSwitcher(from: RectF?) = showSwitcher(own = true, from = from)
+
+        override fun leaveSwitcher(end: GestureEnd) {
+            val view = switcher ?: return
+            val app = view.front
+            when {
+                end == GestureEnd.STAY && app != null -> {
+                    current = app
+                    view.reveal(app)
+                }
+                end == GestureEnd.HOME -> {
+                    goHome()
+                    view.close(home = false)
+                }
+                // App di belakangnya dipulangkan diam-diam, jadi kartu yang dibuang atau dipilih tidak meninggalkan sisa.
+                app != null -> goHome()
+            }
+        }
+    }
+
+    private fun landCard(home: View, target: RectF?, icon: Bitmap?, onStep: (Float) -> Unit, onEnd: () -> Unit) {
+        addMirror(home) { gesture?.land(target, icon, onStep, onEnd) ?: onEnd() }
+    }
+
+    /** Garis bawah hitam di atas latar terang, putih di atas latar gelap. */
+    private fun tint(shot: Bitmap?) {
+        gesture?.dark = shot?.let {
+            val y = it.height - it.height / 60
+            val spots = floatArrayOf(0.1f, 0.25f, 0.75f, 0.9f).map { x -> Color.luminance(it.getPixel((it.width * x).toInt(), y)) }
+            spots.average() > 0.4
+        }
+    }
+
     // ---- Pemindah aplikasi ----
 
     private val handler = Handler(Looper.getMainLooper())
@@ -258,6 +387,7 @@ class PanelService : AccessibilityService() {
     private var current: RecentApp? = null
 
     private var left: RecentApp? = null
+    private var lastPkg: String? = null
 
     /** App yang harus kembali tampil karena geseran dari tepi bawah hanya dimaksudkan menutup panel. */
     private var restoring: RecentApp? = null
@@ -323,6 +453,11 @@ class PanelService : AccessibilityService() {
             coversLock(event.packageName?.toString(), event.className?.toString(), packageName)) removeLock()
         if (!Prefs.switcherEnabled(this)) return
         val pkg = event.packageName?.toString() ?: return
+        // Launcher utama bisa diganti di pengaturan mana pun; gestur bawaan harus kembali kalau bukan Beranda lagi.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != lastPkg) {
+            lastPkg = pkg
+            updateTakeover()
+        }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             // Digulung atau diketuk: potret lagi setelah tenang, supaya kartu sama dengan layar yang ditinggalkan.
             if (pkg == current?.component?.packageName) {
@@ -337,6 +472,7 @@ class PanelService : AccessibilityService() {
             when (screen.substringAfterLast('.')) {
                 "HomeActivity", "AllAppsActivity" -> {
                     if (restoring == null) current = null
+                    atHome = screen.endsWith("HomeActivity")
                     handler.removeCallbacks(snap)
                 }
                 "NotesActivity", "NoteActivity" -> shown(RecentApps.onShown(this, pkg, NotesActivity::class.java))
@@ -357,15 +493,19 @@ class PanelService : AccessibilityService() {
             handler.postDelayed(openSwitcher, if (current == null) 0 else HELD)
             return
         }
+        if (!screen.startsWith("android.")) atHome = false
         val app = RecentApps.onShown(this, pkg)
         if (app != null && (current !== app || !screen.startsWith("android."))) shown(app)
     }
 
     private fun shown(app: RecentApp?) {
         if (app == null) return
+        atHome = false
+        if (current !== app) tint(app.snapshot)
+        gesture?.appShown(app)
         left = null
         handler.removeCallbacks(openSwitcher)
-        removeMirror()
+        if (gesture?.landing != true) removeMirror()
         switcher?.reveal(app)
         if (restoring === app) {
             handler.removeCallbacks(restore)
@@ -386,7 +526,7 @@ class PanelService : AccessibilityService() {
             handler.post(restore)
             return
         }
-        switcher?.land()
+        if (!ownSwitcher) switcher?.land()
     }
 
     /** Panel ditutup dari tepi bawah. Kalau di bawahnya ada app, app itu dikembalikan di balik panel. */
@@ -415,7 +555,12 @@ class PanelService : AccessibilityService() {
                         Bitmap.createScaledBitmap(it, it.width / 2, it.height / 2, true).copy(Bitmap.Config.RGB_565, false)
                     }
                 }
-                handler.post { if (current === app) app.snapshot = small }
+                handler.post { 
+                    if (current === app) {
+                        app.snapshot = small
+                        tint(small)
+                    }
+                }
             }
 
             // Aplikasi yang melarang potret layar cukup tampil dengan ikonnya.
@@ -423,18 +568,21 @@ class PanelService : AccessibilityService() {
         })
     }
 
-    private fun showSwitcher() {
+    private fun showSwitcher(own: Boolean = false, from: RectF? = null) {
         if (switcher != null) return
         Kuasa.connect(this)
-        removeMirror()
+        ownSwitcher = own
+        if (!own) removeMirror()
         val front = current
         val view = AppSwitcher(ContextThemeWrapper(this, R.style.Theme_Beranda), RecentApps.list.toList(),
             following = front != null && RecentApps.list.firstOrNull() === front,
             home = if (front == null) HomeActivity.picture() else null,
+            from = from,
+            sure = own,
             // Recents bawaan masih ada di belakang; ganti Beranda dulu sebelum kartu memudar.
             onHome = {
                 left = null
-                performGlobalAction(GLOBAL_ACTION_HOME)
+                if (!own) performGlobalAction(GLOBAL_ACTION_HOME)
             }) { removeSwitcher() }
         // Fokus dan sentuhan baru diminta setelah gesturnya selesai, supaya sistem tidak menganggapnya terganggu.
         val lp = overlay().apply { flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE }
@@ -443,7 +591,7 @@ class PanelService : AccessibilityService() {
         current = null
         handler.postDelayed({
             if (switcher === view) windowManager?.updateViewLayout(view, overlay())
-        }, 900)
+        }, if (own) 0 else 900)
     }
 
     private fun removeSwitcher() {
@@ -474,6 +622,8 @@ class PanelService : AccessibilityService() {
         removePanel()
         strip?.let { windowManager?.removeView(it) }
         strip = null
+        gesture?.let { windowManager?.removeView(it) }
+        gesture = null
         super.onDestroy()
     }
 

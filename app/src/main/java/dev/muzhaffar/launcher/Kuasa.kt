@@ -38,9 +38,10 @@ object Kuasa {
     private var needed = false
     private val worker = Executors.newSingleThreadExecutor()
 
-    /** Panel bawaan sedang benar-benar mati, bukan cuma diminta mati. */
-    var holding = false
+    /** Bagian bawaan yang sedang benar-benar mati, bukan cuma diminta mati. */
+    var held = TakeoverFlags.NONE
         private set
+    val holding get() = held != TakeoverFlags.NONE
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -52,7 +53,7 @@ object Kuasa {
         override fun onServiceDisconnected(name: ComponentName) {
             binding = false
             service = null
-            holding = false
+            held = TakeoverFlags.NONE
             onChanged?.invoke()
             // Prosesnya mati sendiri: panel bawaan sudah kembali, coba pasang lagi setelah jeda.
             main.postDelayed({ sync() }, 2000)
@@ -82,6 +83,7 @@ object Kuasa {
 
     /** Diingat walau belum siap, lalu diterapkan begitu Shizuku tersambung. */
     fun apply(context: Context, flags: TakeoverFlags) {
+        if (flags == wanted && flags == held) return
         wanted = flags
         listen(context)
         sync()
@@ -117,7 +119,7 @@ object Kuasa {
             Shizuku.addBinderReceivedListenerSticky({ changed() }, main)
             Shizuku.addBinderDeadListener({
                 service = null
-                holding = false
+                held = TakeoverFlags.NONE
                 binding = false
                 changed()
             }, main)
@@ -143,7 +145,7 @@ object Kuasa {
 
     private fun send() {
         val done = runCatching { service?.hold(owner, wanted.what, wanted.what2) }.getOrNull() == true
-        holding = done && wanted != TakeoverFlags.NONE
+        held = if (done) wanted else TakeoverFlags.NONE
     }
 
     private fun running() = runCatching { Shizuku.pingBinder() }.getOrDefault(false)

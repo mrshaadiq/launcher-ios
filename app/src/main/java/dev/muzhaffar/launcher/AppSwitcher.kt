@@ -8,6 +8,7 @@ import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
@@ -53,6 +54,10 @@ class AppSwitcher(
     private val following: Boolean,
     /** Potret buram Beranda kalau dipanggil dari Beranda; kartu menyusul setelah jari jelas ditahan. */
     home: Bitmap?,
+    /** Letak kartu yang sedang dipegang jari, kalau gesturnya milik Beranda sendiri. */
+    private var from: RectF? = null,
+    /** Jari sudah jelas ditahan: susunannya langsung tampil. */
+    private val sure: Boolean = false,
     private val onHome: () -> Unit,
     /** Dipanggil saat sudah aman menghapus jendela ini. */
     private val onClosed: () -> Unit
@@ -66,6 +71,9 @@ class AppSwitcher(
         /** Geseran posisi sementara saat kartu lain dibuang. */
         var shift = 0f
     }
+
+    /** App yang masih tampil di belakang jendela ini, kalau dibuka dari sebuah app. */
+    val front get() = if (following) cards.firstOrNull()?.app else null
 
     private val screenW = resources.displayMetrics.widthPixels
     private val screenH = context.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.height()
@@ -83,6 +91,7 @@ class AppSwitcher(
     /** 0 = belum masuk, 1 = susunan lengkap. */
     private var enter = 0f
     private var leaving = false
+    private val wait get() = if (sure) 0L else HOLD
 
     private val scroller = spring(300f, 1f) { scroll = it; place() }
     private val entering = spring(230f, 0.88f) { enter = it; place() }
@@ -108,15 +117,17 @@ class AppSwitcher(
             // Dari Beranda yang tajam ke latar pemindah tanpa lompatan warna.
             val cover = View(context).apply { background = BitmapDrawable(resources, home) }
             addView(cover, 1, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            cover.animate().alpha(0f).setStartDelay(HOLD).setDuration(260).withEndAction { removeView(cover) }
+            cover.animate().alpha(0f).setStartDelay(wait).setDuration(260).withEndAction { removeView(cover) }
             empty.alpha = 0f
-            empty.animate().alpha(1f).setStartDelay(HOLD).setDuration(200)
+            empty.animate().alpha(1f).setStartDelay(wait).setDuration(200)
         }
         place()
-        alpha = 0f
-        animate().alpha(1f).setDuration(130)
+        if (from == null) {
+            alpha = 0f
+            animate().alpha(1f).setDuration(130)
+        }
         if (following) entering.animateToFinalPosition(1f)
-        else postDelayed({ if (!leaving) entering.animateToFinalPosition(1f) }, HOLD)
+        else postDelayed({ if (!leaving) entering.animateToFinalPosition(1f) }, wait)
     }
 
     private fun build(card: Card): View {
@@ -177,13 +188,16 @@ class AppSwitcher(
             val x = switcherOffset(d) * screenW
             // Kartu depan masuk dari ukuran hampir penuh; yang lain menyusul dari kiri.
             val lead = i == 0 && following
-            val from = if (lead) 0f else -screenW * 0.9f
+            val grip = if (lead) from else null
+            val startX = grip?.let { it.centerX() - screenW / 2f } ?: if (lead) 0f else -screenW * 0.9f
             val depth = 1f + 0.035f * d.coerceIn(-3f, 0f)
-            val s = depth * if (lead) mix(0.92f, 1f, t) else 1f
+            val s = depth * if (lead) mix(grip?.let { it.width() / cardW } ?: 0.92f, 1f, t) else 1f
             card.holder.apply {
                 pivotX = cardW / 2f
                 pivotY = header + cardH / 2f
-                translationX = mix(from, x, t)
+                translationX = mix(startX, x, t)
+                // Gambar kartunya tepat di tengah layar, jadi selisihnya cukup dari titik tengah.
+                if (grip != null) translationY = mix(grip.centerY() - screenH / 2f, 0f, t)
                 scaleX = s
                 scaleY = s
                 visibility = if (d < -4.5f || d > 1.6f) INVISIBLE else VISIBLE
@@ -199,6 +213,8 @@ class AppSwitcher(
     private var downY = 0f
     private var startScroll = 0f
     private var held: Card? = null
+    /** Sentuhan mulai dari tepi bawah: usap ke atas berarti ke Beranda. */
+    private var edge = false
     private var mode = 0 // 0 belum jelas, 1 menyamping, 2 melempar kartu
     private var tracker: VelocityTracker? = null
 
@@ -221,6 +237,11 @@ class AppSwitcher(
                 mode = 0
                 held = cardAt(e.x, e.y)
                 scroller.cancel()
+                edge = e.y > height - context.dp(26)
+                if (from != null) {
+                    from = null
+                    cards.firstOrNull()?.holder?.translationY = 0f
+                }
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = e.x - downX
@@ -248,6 +269,7 @@ class AppSwitcher(
             tracker = null
             val card = held
             when {
+                edge && e.actionMasked == MotionEvent.ACTION_UP && (vy < -400 || e.y < downY - context.dp(60)) -> close()
                 mode == 1 || e.actionMasked == MotionEvent.ACTION_CANCEL -> {
                     card?.holder?.springTo(DynamicAnimation.TRANSLATION_Y, 0f, 400f, 0.8f)
                     val target = (scroll + vx / screenW * 0.35f).roundToInt().coerceIn(0, (cards.size - 1).coerceAtLeast(0))
