@@ -414,7 +414,7 @@ class SettingsContent(private val host: SettingsActivity) {
         val size = host.dp(30)
         return listOf(SettingGroup(loadInstalled(host).values.distinctBy { it.componentName.packageName }.map { app ->
             val pkg = app.componentName.packageName
-            SettingRow(app.label.toString().takeIf { pkg != host.packageName } ?: "Beranda", image = {
+            SettingRow(app.name(host).takeIf { pkg != host.packageName } ?: "Beranda", image = {
                 homeIcon(host, if (pkg == host.packageName) ComponentName(host, SettingsActivity::class.java) else app.componentName, size)
             }) { host.openFirst(target(pkg)) }
         }))

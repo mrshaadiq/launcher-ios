@@ -1,6 +1,8 @@
 package dev.muzhaffar.launcher
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -8,6 +10,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * Ikon dengan bentuk squircle buatan sendiri (bukan bentuk merek Apple).
@@ -22,13 +26,35 @@ object AppIcons {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
-    fun get(id: String, px: Int, bleed: Boolean = false, drawable: () -> Drawable?): Bitmap? {
+    fun get(id: String, px: Int, bleed: Boolean = false, disk: File? = null, drawable: () -> Drawable?): Bitmap? {
         val key = "$id@$px"
         cache.get(key)?.let { return it }
+        disk?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }?.let {
+            cache.put(key, it)
+            return it
+        }
         val d = drawable() ?: return null
         val bmp = squircle(d, px, bleed)
         cache.put(key, bmp)
+        if (disk != null) writer.execute { store(bmp, disk) }
         return bmp
+    }
+
+    private val writer = Executors.newSingleThreadExecutor()
+
+    /** Berkas ikon di cache. [source] berubah saat aplikasi diperbarui, jadi ikon lama tidak terpakai lagi. */
+    fun file(context: Context, id: String, source: String, px: Int) =
+        File(context.cacheDir, "ikon/${Integer.toHexString(id.hashCode())}-$px-${Integer.toHexString(source.hashCode())}.png")
+
+    private fun store(bmp: Bitmap, to: File) {
+        runCatching {
+            to.parentFile?.mkdirs()
+            val stale = to.name.substringBeforeLast('-') + "-"
+            to.parentFile?.listFiles { f -> f.name.startsWith(stale) }?.forEach { it.delete() }
+            val part = File(to.path + ".tmp")
+            part.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            part.renameTo(to)
+        }
     }
 
     fun clear() = cache.evictAll()

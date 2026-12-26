@@ -36,6 +36,20 @@ data class HomeModel(
 }
 
 /**
+ * Susunan pertama kali: empat aplikasi terpenting di dock, sisa aplikasi bawaan di awal halaman satu.
+ * [starters] urut dari yang paling penting; aplikasi lain menyusul lewat [syncHome].
+ */
+fun starterHome(installed: Set<String>, starters: List<String>): HomeModel {
+    val apps = starters.filter { it in installed }.distinct()
+    val dock = apps.take(HomeModel.DOCK_SIZE)
+    val rest = apps.drop(HomeModel.DOCK_SIZE).take(HomeModel.PER_PAGE)
+    return HomeModel(
+        pages = listOf(List(HomeModel.PER_PAGE) { i -> rest.getOrNull(i)?.let { Slot.App(it) } }),
+        dock = List(HomeModel.DOCK_SIZE) { dock.getOrNull(it) }
+    )
+}
+
+/**
  * Menyesuaikan susunan dengan daftar aplikasi yang terpasang sekarang:
  * - aplikasi yang sudah dicopot dikosongkan dari grid dan dock,
  * - aplikasi baru ditaruh di kotak kosong pertama, membuat halaman baru bila perlu.
@@ -67,7 +81,7 @@ fun syncHome(model: HomeModel, installed: Set<String>): HomeModel {
     }.toMutableList()
 
     // Aplikasi yang belum punya tempat di mana pun.
-    val fresh = installed.filter { it !in present && it !in model.hidden }.sorted()
+    val fresh = installed.filter { it !in present && it !in model.hidden }
     val queue = fresh.toMutableList()
 
     for (i in dock.indices) {

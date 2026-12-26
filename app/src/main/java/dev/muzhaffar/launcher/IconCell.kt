@@ -49,7 +49,7 @@ class IconCell(context: Context, private val showLabel: Boolean = true) : Linear
                 icon.background = null
                 icon.setPadding(0, 0, 0, 0)
                 icon.setImageBitmap(bitmap(slot.id, info))
-                label.text = info?.label ?: "(dicopot)"
+                label.text = info?.name(context) ?: "(dicopot)"
             }
             is Slot.Folder -> {
                 icon.background = GlassDrawable(icon, size * 0.25f, 0.3f)
@@ -68,7 +68,9 @@ class IconCell(context: Context, private val showLabel: Boolean = true) : Linear
     private fun bitmap(id: String, info: LauncherActivityInfo?): Bitmap? {
         val role = SystemIcons.roleOf(context, id)
         val own = id.startsWith(context.packageName)
-        return AppIcons.get(SystemIcons.cacheKey(role, id), size, bleed = own || role != null) {
+        // Ikon buatan sendiri murah digambar dan isinya berubah; hanya ikon aplikasi yang disimpan di cache.
+        val disk = if (role == null && !own && info != null) AppIcons.file(context, id, info.applicationInfo.sourceDir, size) else null
+        return AppIcons.get(SystemIcons.cacheKey(role, id), size, bleed = own || role != null, disk = disk) {
             when {
                 info == null -> null
                 role != null -> SystemIcons.drawable(context, role)

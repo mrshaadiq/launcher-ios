@@ -67,6 +67,17 @@ object SystemIcons {
         return roles(context)[component.packageName]
     }
 
+    /** Aplikasi bawaan untuk susunan pertama: Telepon, peramban, Pesan, Musik (isi dock iOS), lalu sisanya. */
+    fun starters(context: Context, installed: Collection<String>): List<String> {
+        val byRole = installed.groupBy { roleOf(context, it) }
+        val web = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
+        val browser = context.packageManager.resolveActivity(web, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName?.let { pkg -> installed.firstOrNull { it.startsWith("$pkg/") } }
+        fun of(role: Role) = byRole[role]?.firstOrNull()
+        val rest = listOf(Role.CAMERA, Role.GALLERY, Role.CALENDAR, Role.CLOCK, Role.CONTACTS, Role.CALCULATOR, Role.FILES, Role.SETTINGS)
+        return (listOf(of(Role.PHONE), browser, of(Role.MESSAGES), of(Role.MUSIC)) + rest.map { of(it) }).filterNotNull()
+    }
+
     /** Ikon yang isinya berubah (jam, tanggal) butuh kunci cache yang ikut berubah. */
     fun cacheKey(role: Role?, id: String): String = when (role) {
         Role.CLOCK -> "$id#${LocalTime.now().hour}:${LocalTime.now().minute}"

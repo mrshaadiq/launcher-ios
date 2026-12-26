@@ -70,4 +70,12 @@ class HomeModelTest {
         val after = syncHome(full, emptySet())
         assertEquals(1, after.pages.size)
     }
+
+    @Test
+    fun `susunan pertama mengisi dock lalu awal halaman satu`() {
+        val installed = linkedSetOf("a", "kamera", "jam", "musik", "pesan", "telepon", "web")
+        val home = syncHome(starterHome(installed, listOf("telepon", "web", "pesan", "musik", "kamera", "jam")), installed)
+        assertEquals(listOf("telepon", "web", "pesan", "musik"), home.dock)
+        assertEquals(listOf("kamera", "jam", "a"), home.pages[0].filterIsInstance<Slot.App>().map { it.id })
+    }
 }

@@ -79,6 +79,6 @@ object RecentApps {
     private fun find(context: Context, pkg: String, main: String?): RecentApp? = runCatching {
         context.getSystemService(LauncherApps::class.java)
             .getActivityList(pkg, Process.myUserHandle()).firstOrNull { main == null || it.componentName.className == main }
-            ?.let { RecentApp(it.componentName, it.label.toString()) }
+            ?.let { RecentApp(it.componentName, it.name(context)) }
     }.getOrNull()
 }

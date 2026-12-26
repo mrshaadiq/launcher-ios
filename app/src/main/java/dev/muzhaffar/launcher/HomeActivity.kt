@@ -333,11 +333,11 @@ class HomeActivity : Activity() {
 
     private fun show(now: Map<String, LauncherActivityInfo>) {
         // Menit ikut dihitung karena ikon Jam menunjukkan waktu.
-        val state = now.entries.joinToString { "${it.key}=${it.value.label}" } + java.time.LocalTime.now().minute
+        val state = now.entries.joinToString { "${it.key}=${it.value.name(this)}" } + java.time.LocalTime.now().minute
         if (state == drawnState) return
         drawnState = state
         installed = now
-        val saved = HomeStore.load(file) ?: HomeModel.empty()
+        val saved = HomeStore.load(file) ?: starterHome(installed.keys, SystemIcons.starters(this, installed.keys))
         model = syncHome(saved.reserveRows(widgets.rows()), installed.keys)
         HomeStore.save(file, model)
         redraw()
@@ -469,7 +469,7 @@ class HomeActivity : Activity() {
     private fun iconMenu(pos: Pos) {
         val slot = model.slotAt(pos) ?: return
         val title = when (slot) {
-            is Slot.App -> installed[slot.id]?.label?.toString() ?: "Aplikasi"
+            is Slot.App -> installed[slot.id]?.name(this) ?: "Aplikasi"
             is Slot.Folder -> slot.name
             Slot.Blocked -> return
         }

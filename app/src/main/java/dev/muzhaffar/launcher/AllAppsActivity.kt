@@ -16,16 +16,16 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
-import android.widget.GridLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 
 /** Pencarian aplikasi: dibuka dengan menggeser home ke bawah. */
 class AllAppsActivity : Activity() {
 
     private var installed: Map<String, LauncherActivityInfo> = emptyMap()
     private var shown: List<String> = emptyList()
-    private lateinit var grid: GridLayout
+    private lateinit var grid: RecyclerView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,7 +56,12 @@ class AllAppsActivity : Activity() {
                 true
             }
         }
-        grid = GridLayout(this).apply { columnCount = HomeModel.COLUMNS }
+        // Hanya baris yang terlihat yang dibuat, supaya keyboard langsung siap di HP dengan ratusan aplikasi.
+        grid = RecyclerView(this).apply {
+            layoutManager = GridLayoutManager(context, HomeModel.COLUMNS)
+            itemAnimator = null
+            adapter = Results()
+        }
 
         val status = StatusBar(this)
         val column = LinearLayout(this).apply {
@@ -81,7 +86,7 @@ class AllAppsActivity : Activity() {
             })
             addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(
-                ScrollView(this@AllAppsActivity).apply { addView(grid) },
+                grid,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(16) }
             )
         }
@@ -93,18 +98,27 @@ class AllAppsActivity : Activity() {
 
     private fun filter(query: String) {
         val q = query.trim().lowercase()
-        shown = installed.filter { q.isEmpty() || it.value.label.toString().lowercase().contains(q) }.keys.toList()
-        grid.removeAllViews()
-        val width = (resources.displayMetrics.widthPixels - dp(32)) / HomeModel.COLUMNS
-        for (id in shown) {
-            val box = IconCell(this)
+        shown = installed.filter { q.isEmpty() || it.value.name(this).lowercase().contains(q) }.keys.toList()
+        grid.adapter?.notifyDataSetChanged()
+        grid.scrollToPosition(0)
+    }
+
+    private inner class Results : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = shown.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val box = IconCell(this@AllAppsActivity)
+            box.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { bottomMargin = dp(20) }
+            return object : RecyclerView.ViewHolder(box) {}
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val box = holder.itemView as IconCell
+            val id = shown[position]
             box.show(Slot.App(id), installed)
             box.pressable()
             box.setOnClickListener { open(id, box) }
-            grid.addView(box, GridLayout.LayoutParams().apply {
-                this.width = width
-                bottomMargin = dp(20)
-            })
         }
     }
 

@@ -15,7 +15,8 @@ fun loadInstalled(context: Context): Map<String, LauncherActivityInfo> {
     val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     return launcherApps.getActivityList(null, Process.myUserHandle())
         .filter { it.componentName.className != HomeActivity::class.java.name }
-        .sortedBy { it.label.toString().lowercase() }
+        .sortedBy { it.name(context).lowercase() }
+        .also { AppLabels.save(context, it) }
         .associateBy { it.componentName.flattenToString() }
 }
 
