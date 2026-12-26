@@ -268,8 +268,8 @@ class PanelService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         // Telepon masuk, alarm, menu daya, atau kamera muncul di bawah lapisan kunci: beri jalan.
-        if (lock != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.packageName != packageName &&
-            SystemClock.uptimeMillis() > lockSettled) removeLock()
+        if (lock != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && SystemClock.uptimeMillis() > lockSettled &&
+            coversLock(event.packageName?.toString(), event.className?.toString(), packageName)) removeLock()
         if (!Prefs.switcherEnabled(this)) return
         val pkg = event.packageName?.toString() ?: return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {

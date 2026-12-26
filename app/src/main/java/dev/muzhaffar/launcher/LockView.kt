@@ -78,3 +78,15 @@ class LockView(
         return true
     }
 }
+
+/**
+ * Jendela yang baru muncul saat terkunci adalah layar penting (telepon, alarm, menu daya, kamera), jadi lapisan
+ * kunci harus memberi jalan. Yang tidak dihitung: kunci asli dan AOD yang melapor tiap layar menyala, jendela
+ * sensor sidik jari XOS (hanya gambar), dan bilah sampingnya.
+ */
+fun coversLock(pkg: String?, screen: String?, own: String): Boolean = when (pkg) {
+    null, own, "com.transsion.smartpanel", "com.transsion.aod" -> false
+    // Dialog sistem memakai nama kelasnya sendiri; kunci asli hanya kerangka biasa.
+    "com.android.systemui" -> screen?.startsWith("android.widget.") == false
+    else -> screen != "android.widget.ImageView"
+}
