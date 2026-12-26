@@ -1,5 +1,7 @@
 package dev.muzhaffar.launcher
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.service.notification.NotificationListenerService
@@ -30,9 +32,20 @@ class NotifService : NotificationListenerService() {
     }
 
     private fun add(sbn: StatusBarNotification) {
-        // Notifikasi milik launcher sendiri dan notifikasi yang sedang berjalan (misalnya musik) tidak dimasukkan.
-        if (sbn.packageName == packageName || sbn.isOngoing) return
+        if (!listed(own = sbn.packageName == packageName, media = sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION))) return drop(sbn)
+        // Layanan latar yang sengaja dibuat paling tidak penting oleh app-nya cuma mengotori daftar.
+        if (sbn.isOngoing && importance(sbn.key) <= NotificationManager.IMPORTANCE_MIN) return drop(sbn)
         active[sbn.key] = sbn
+    }
+
+    /** Yang tadinya tampil bisa berubah jadi tidak layak tampil. */
+    private fun drop(sbn: StatusBarNotification) {
+        active.remove(sbn.key)
+    }
+
+    private fun importance(key: String): Int {
+        val ranking = Ranking()
+        return if (currentRanking?.getRanking(key, ranking) == true) ranking.importance else NotificationManager.IMPORTANCE_DEFAULT
     }
 
     /** Android kadang memutus layanan ini. Isi lama dibuang supaya tidak tampil basi, lalu minta disambung lagi. */
@@ -82,6 +95,10 @@ class NotifService : NotificationListenerService() {
             }
             changed()
         }
+
+        /** Menghapus semua milik satu app, kecuali yang sedang berjalan. */
+        fun dismissApp(pkg: String) =
+            dismissAll(active.values.filter { it.packageName == pkg && it.isClearable }.map { it.key })
 
         /** Membatalkan satu notifikasi dari daftar dan dari status bar. */
         fun dismiss(key: String) {

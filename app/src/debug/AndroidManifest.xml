@@ -10,5 +10,10 @@
                 <action android:name="dev.muzhaffar.launcher.UJI_KUASA" />
             </intent-filter>
         </receiver>
+        <!-- Dipanggil notifikasi contoh milik shell. -->
+        <receiver
+            android:name=".NotifUjiReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>
