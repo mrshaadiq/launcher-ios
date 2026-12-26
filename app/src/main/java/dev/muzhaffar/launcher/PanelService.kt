@@ -24,6 +24,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.service.notification.StatusBarNotification
 import android.view.ContextThemeWrapper
 import android.view.Display
 import android.view.Gravity
@@ -112,6 +113,14 @@ class PanelService : AccessibilityService() {
         }
         fun hideLock() = running?.removeLock() ?: Unit
 
+        /** Membuka satu notifikasi penuh dengan tombolnya. False kalau layanan mati atau HP terkunci. */
+        fun detail(sbn: StatusBarNotification, onOpen: () -> Unit): Boolean {
+            val service = running ?: return false
+            if (service.locked) return false
+            service.showDetail(sbn, onOpen)
+            return true
+        }
+
         /** Jari masih menarik (dy piksel sejak panel dipanggil), lalu dilepas dengan kecepatan tertentu. */
         fun pull(dy: Float) = running?.pullTo(dy) ?: Unit
         fun release(velocity: Float) = running?.releasePull(velocity) ?: Unit
@@ -151,6 +160,8 @@ class PanelService : AccessibilityService() {
                 }
                 Intent.ACTION_SCREEN_OFF -> {
                     lockChanged(true)
+                    removeBanner()
+                    removeDetail()
                     restoring = null
                     removePanel()
                     removeSwitcher()
@@ -225,6 +236,11 @@ class PanelService : AccessibilityService() {
         locked = keyguard.isKeyguardLocked
         Kuasa.onChanged = { placeStrips() }
         NotifService.onConnection = { updateTakeover() }
+        NotifService.onBanner = { showBanner(it) }
+        NotifService.onGone = { key ->
+            banner?.let { if (it.sbn.key == key) it.leave() }
+            detail?.let { if (it.sbn.key == key) it.close() }
+        }
         applyEnabled()
     }
 
@@ -379,6 +395,78 @@ class PanelService : AccessibilityService() {
         }
     }
 
+    // ---- Banner dan rincian notifikasi ----
+
+    private var banner: BannerView? = null
+    private var detail: NotificationDetail? = null
+
+    /** Potret layar yang diburamkan, untuk latar. Null kalau app-nya melarang. */
+    private fun blurredScreen(done: (Bitmap?) -> Unit) =
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(screenshot: ScreenshotResult) = done(screenshot.hardwareBuffer.use { buffer ->
+                Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                    ?.let { Wallpaper.blur(it, BLUR_SCALE) }
+            })
+
+            override fun onFailure(errorCode: Int) = done(null)
+        })
+
+    /**
+     * Android tidak menampilkan banner apa pun, termasuk telepon masuk, selama panel bawaannya dimatikan. Jadi banner
+     * Beranda tampil persis selama itu, dan tidak punya saklar sendiri supaya telepon tidak pernah terlewat.
+     */
+    private fun showBanner(sbn: StatusBarNotification) {
+        if (locked || lock != null || !Kuasa.held.takesPanel) return
+        val now = banner
+        if (now?.sbn?.key == sbn.key) return now.bind(sbn)
+        if (!sbn.insistent) {
+            // Telepon yang belum dijawab tidak boleh tergeser pesan. Di panel notifikasi, kartunya sudah tampil di daftar.
+            if (now?.sbn?.insistent == true || frame != null || detail != null) return
+        } else closePanel()
+        blurredScreen { shot ->
+            // Potretnya datang belakangan; notifikasinya bisa sudah hilang atau HP sudah terkunci.
+            if (locked || sbn.key !in NotifService.active || banner?.sbn?.key == sbn.key) return@blurredScreen
+            removeBanner()
+            val glass = shot?.let { GlassSource(it, BLUR_SCALE.toFloat(), 0.35f) }
+            lateinit var view: BannerView
+            view = BannerView(ContextThemeWrapper(this, R.style.Theme_Beranda), sbn, glass, onDetail = { showDetail(it) {} }) {
+                if (banner === view) removeBanner()
+            }
+            windowManager?.addView(view, overlay().apply {
+                height = WindowManager.LayoutParams.WRAP_CONTENT
+                gravity = Gravity.TOP
+                flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            })
+            banner = view
+        }
+    }
+
+    private fun removeBanner() {
+        val view = banner ?: return
+        banner = null
+        windowManager?.removeView(view)
+    }
+
+    private fun showDetail(sbn: StatusBarNotification, onOpen: () -> Unit) {
+        if (detail != null) return
+        blurredScreen { shot ->
+            if (locked || detail != null) return@blurredScreen
+            val dim = ColorDrawable(Color.argb(if (shot == null) 225 else 110, 0, 0, 0))
+            val back = if (shot == null) dim else LayerDrawable(arrayOf(BitmapDrawable(resources, shot), dim))
+            val glass = shot?.let { GlassSource(it, BLUR_SCALE.toFloat(), 0.3f) }
+            val view = NotificationDetail(ContextThemeWrapper(this, R.style.Theme_Beranda), sbn, back, glass, onOpen) { removeDetail() }
+            @Suppress("DEPRECATION")
+            windowManager?.addView(view, overlay().apply { softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE })
+            detail = view
+        }
+    }
+
+    private fun removeDetail() {
+        val view = detail ?: return
+        detail = null
+        windowManager?.removeView(view)
+    }
+
     // ---- Pemindah aplikasi ----
 
     private val handler = Handler(Looper.getMainLooper())
@@ -451,6 +539,8 @@ class PanelService : AccessibilityService() {
         // Telepon masuk, alarm, menu daya, atau kamera muncul di bawah lapisan kunci: beri jalan.
         if (lock != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && SystemClock.uptimeMillis() > lockSettled &&
             coversLock(event.packageName?.toString(), event.className?.toString(), packageName)) removeLock()
+        // App-nya sendiri sudah tampil (telepon yang dibuka, misalnya): banner-nya tidak perlu lagi.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && banner?.sbn?.packageName == event.packageName?.toString()) banner?.leave()
         if (!Prefs.switcherEnabled(this)) return
         val pkg = event.packageName?.toString() ?: return
         // Launcher utama bisa diganti di pengaturan mana pun; gestur bawaan harus kembali kalau bukan Beranda lagi.
@@ -608,6 +698,10 @@ class PanelService : AccessibilityService() {
         running = null
         Kuasa.onChanged = null
         NotifService.onConnection = null
+        NotifService.onBanner = null
+        NotifService.onGone = null
+        removeBanner()
+        removeDetail()
         // Tanpa layanan ini tidak ada panel Beranda, jadi panel bawaan harus kembali.
         Kuasa.apply(this, TakeoverFlags.NONE)
         handler.removeCallbacksAndMessages(null)

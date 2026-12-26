@@ -20,6 +20,8 @@ import rikka.shizuku.Shizuku
 object Kuasa {
     enum class State { TIDAK_TERPASANG, TIDAK_JALAN, BELUM_DIIZINKAN, SIAP }
 
+    private const val FIRST_WAIT = 8_000L
+    private const val LAST_WAIT = 300_000L
     private const val SHIZUKU = "moe.shizuku.privileged.api"
 
     /** Dipanggil di thread utama tiap keadaan berubah. */
@@ -46,6 +48,8 @@ object Kuasa {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             binding = false
+            patience = FIRST_WAIT
+            main.removeCallbacks(retry)
             service = IKuasa.Stub.asInterface(binder)
             changed()
         }
@@ -141,7 +145,18 @@ object Kuasa {
         val args = Shizuku.UserServiceArgs(ComponentName(context, KuasaService::class.java))
             .daemon(false).tag("kuasa").processNameSuffix("kuasa").version(version)
         binding = runCatching { Shizuku.bindUserService(args, connection) }.isSuccess
+        main.removeCallbacks(retry)
+        main.postDelayed(retry, patience)
+        patience = (patience * 2).coerceAtMost(LAST_WAIT)
     }
+
+    /** Shizuku kadang tidak pernah menjawab, misalnya tepat setelah Beranda diperbarui. Dicoba lagi, makin lama makin jarang. */
+    private val retry = Runnable {
+        if (service != null) return@Runnable
+        binding = false
+        sync()
+    }
+    private var patience = FIRST_WAIT
 
     private fun send() {
         val done = runCatching { service?.hold(owner, wanted.what, wanted.what2) }.getOrNull() == true

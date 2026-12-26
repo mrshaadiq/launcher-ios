@@ -265,6 +265,8 @@ class NotificationStack(
         init {
             bind(sbn)
             view.setOnClickListener { onTap?.invoke() ?: open() }
+            // Isi yang disembunyikan di layar kunci tidak boleh terbuka lewat sini.
+            if (showText) view.setOnLongClickListener { PanelService.detail(sbn, onOpen) }
             swipe(view, { sbn.isClearable }) {
                 // Menggeser tumpukan menghapus semua isinya, seperti di iOS.
                 if (more == null) NotifService.dismiss(sbn.key) else NotifService.dismissApp(pkg)
@@ -321,12 +323,8 @@ class NotificationStack(
         }
 
         private fun open() {
-            try {
-                sbn.notification.contentIntent?.send()
-                onOpen()
-            } catch (e: Exception) {
-                Toast.makeText(context, "Notifikasi tidak bisa dibuka", Toast.LENGTH_SHORT).show()
-            }
+            if (openNotification(context, sbn)) onOpen()
+            else Toast.makeText(context, "Notifikasi tidak bisa dibuka", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -334,10 +332,7 @@ class NotificationStack(
         if (text.toString() != value) text = value
     }
 
-    private fun appName(pkg: String) = runCatching {
-        val pm = context.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
+    private fun appName(pkg: String) = appLabel(context, pkg)
 
     private fun text(value: String, size: Float, color: Int = Color.WHITE) = TextView(context).apply {
         text = value

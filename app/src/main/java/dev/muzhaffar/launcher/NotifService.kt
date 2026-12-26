@@ -22,14 +22,36 @@ class NotifService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val update = sbn.key in active
         add(sbn)
         changed()
+        if (sbn.key in active && alerts(sbn, update)) onBanner?.invoke(speaker(sbn))
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         active.remove(sbn.key)
         changed()
+        onGone?.invoke(sbn.key)
     }
+
+    private fun alerts(sbn: StatusBarNotification, update: Boolean): Boolean {
+        val ranking = Ranking()
+        if (currentRanking?.getRanking(sbn.key, ranking) != true) return false
+        val n = sbn.notification
+        return bannerWorthy(
+            high = ranking.importance >= NotificationManager.IMPORTANCE_HIGH,
+            quiet = !ranking.matchesInterruptionFilter() ||
+                ranking.suppressedVisualEffects and NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK != 0,
+            update = update, once = n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0,
+            muted = groupMuted(n.group != null, summary(sbn), n.groupAlertBehavior)
+        )
+    }
+
+    private fun summary(sbn: StatusBarNotification) = sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+
+    /** Ringkasan grup biasanya cuma "2 pesan baru"; yang ditampilkan isi terbarunya. */
+    private fun speaker(sbn: StatusBarNotification): StatusBarNotification =
+        if (!summary(sbn)) sbn else active.values.filter { it.groupKey == sbn.groupKey && !summary(it) }.maxByOrNull { it.postTime } ?: sbn
 
     private fun add(sbn: StatusBarNotification) {
         if (!listed(own = sbn.packageName == packageName, media = sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION))) return drop(sbn)
@@ -73,6 +95,18 @@ class NotifService : NotificationListenerService() {
 
         /** Dipanggil tiap daftar berubah. Panel memasang ini saat terbuka. */
         var onChanged: (() -> Unit)? = null
+
+        /** Notifikasi yang layak jadi banner. */
+        var onBanner: ((StatusBarNotification) -> Unit)? = null
+
+        /** Satu notifikasi hilang, entah dihapus, dijawab, atau dibatalkan app-nya. */
+        var onGone: ((String) -> Unit)? = null
+
+        /** Menyembunyikan sementara; Android memunculkannya lagi sendiri. */
+        fun snooze(key: String, ms: Long): Boolean {
+            val service = instance ?: return false
+            return runCatching { service.snoozeNotification(key, ms) }.isSuccess
+        }
 
         /** Dipanggil saat akses notifikasi tersambung atau terputus. */
         var onConnection: (() -> Unit)? = null

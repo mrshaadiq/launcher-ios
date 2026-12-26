@@ -44,7 +44,7 @@ object NotifUji {
                 .setProgress(100, value.toInt(), false).addAction(action(context, "Batalkan", 1)).build())
             "panggilan" -> send(2, builder("senyap", "Panggilan berlangsung", "Budi").setOngoing(true)
                 .setUsesChronometer(true).setWhen(System.currentTimeMillis() - 65_000).addAction(action(context, "Akhiri", 2)).build())
-            "pesan" -> send(3, builder("penting", "Budi", value.ifEmpty { "Jadi ketemu jam berapa?" })
+            "pesan" -> send(args.getOrNull(2)?.toInt() ?: 3, builder("penting", "Budi", value.ifEmpty { "Jadi ketemu jam berapa?" })
                 .addAction(reply(context)).addAction(action(context, "Tandai Dibaca", 3)).build())
             "biasa" -> send(4, builder("penting", "Pengingat", value.ifEmpty { "Rapat 10 menit lagi" }).build())
         }

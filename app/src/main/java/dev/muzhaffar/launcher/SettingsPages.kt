@@ -275,7 +275,7 @@ class SettingsContent(private val host: SettingsActivity) {
     )
 
     private fun notifications() = listOf(
-        SettingGroup(listOf(notifAccess("Akses Notifikasi")), footer = "Dibutuhkan supaya notifikasi dan pemutar musik tampil di Beranda."),
+        SettingGroup(listOf(notifAccess("Akses Notifikasi")), footer = "Dibutuhkan supaya notifikasi dan pemutar musik tampil di Beranda. Tahan kartu notifikasi, atau tarik banner ke bawah, untuk membalas, menunda, atau memilih tombolnya."),
         SettingGroup(listOf(
             plain(SettingPage.APPNOTIF)
         ))
