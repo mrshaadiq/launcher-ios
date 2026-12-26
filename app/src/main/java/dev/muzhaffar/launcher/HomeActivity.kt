@@ -2,16 +2,21 @@ package dev.muzhaffar.launcher
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.RectF
 import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.UserHandle
 import android.provider.Settings
 import android.view.DragEvent
 import android.view.HapticFeedbackConstants
@@ -68,10 +73,14 @@ class HomeActivity : Activity() {
 
         /** Potret buram Beranda untuk latar pemindah app. */
         fun picture(): Bitmap? = shown?.snapshot()
+
+        /** Daftar app yang sudah dibaca Beranda, supaya pencarian tidak membacanya lagi. Null kalau belum ada. */
+        fun apps(): Map<String, LauncherActivityInfo>? = shown?.installed?.takeIf { it.isNotEmpty() }
     }
 
     override fun onDestroy() {
         if (shown === this) shown = null
+        getSystemService(LauncherApps::class.java).unregisterCallback(appsChanged)
         super.onDestroy()
     }
 
@@ -115,6 +124,7 @@ class HomeActivity : Activity() {
             }
         })
 
+        getSystemService(LauncherApps::class.java).registerCallback(appsChanged)
         done.setOnClickListener { setEditing(false) }
         dots.typeface = Tokens.semibold(this)
         dots.setOnClickListener { startActivity(Intent(this, AllAppsActivity::class.java)) }
@@ -132,11 +142,13 @@ class HomeActivity : Activity() {
     override fun onStart() {
         super.onStart()
         widgets.host.startListening()
+        registerReceiver(minute, IntentFilter(Intent.ACTION_TIME_TICK))
     }
 
     override fun onStop() {
         returning = true
         widgets.host.stopListening()
+        unregisterReceiver(minute)
         super.onStop()
     }
 
@@ -170,6 +182,34 @@ class HomeActivity : Activity() {
     override fun onPause() {
         root.removeCallbacks(lateRefresh)
         super.onPause()
+    }
+
+    /** App dipasang, dicopot, atau dinonaktifkan: langsung diperbarui kalau Beranda sedang tampil, selain itu saat kembali. */
+    private val appsChanged = object : LauncherApps.Callback() {
+        override fun onPackageAdded(name: String, user: UserHandle) = changed()
+        override fun onPackageRemoved(name: String, user: UserHandle) = changed()
+        override fun onPackageChanged(name: String, user: UserHandle) = changed()
+        override fun onPackagesAvailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
+        override fun onPackagesUnavailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
+
+        private fun changed() {
+            if (!hasWindowFocus()) return
+            root.removeCallbacks(lateRefresh)
+            root.postDelayed(lateRefresh, 300)
+        }
+    }
+
+    /** Jarum di ikon Jam ikut maju selama Beranda tampil. */
+    private val minute = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            refreshLive(pager)
+            refreshLive(dockRow)
+        }
+    }
+
+    private fun refreshLive(view: View) {
+        if (view is IconCell) view.refreshLive()
+        else if (view is ViewGroup) for (i in 0 until view.childCount) refreshLive(view.getChildAt(i))
     }
 
     private var drawnLook = ""
@@ -345,9 +385,13 @@ class HomeActivity : Activity() {
     }
 
     private fun show(now: Map<String, LauncherActivityInfo>) {
-        // Menit ikut dihitung karena ikon Jam menunjukkan waktu.
-        val state = now.entries.joinToString { "${it.key}=${it.value.name(this)}" } + java.time.LocalTime.now().minute
-        if (state == drawnState) return
+        // App nonaktif yang dicopot tidak mengubah daftar app aktif, jadi ikut dicatat.
+        val state = now.entries.joinToString { "${it.key}=${it.value.name(this)}" } + away(model, now.keys)
+        if (state == drawnState) {
+            refreshLive(pager)
+            refreshLive(dockRow)
+            return
+        }
         drawnState = state
         installed = now
         val saved = HomeStore.load(file) ?: starterHome(installed.keys, SystemIcons.starters(this, installed.keys))
@@ -357,7 +401,10 @@ class HomeActivity : Activity() {
     }
 
     private fun sync(from: HomeModel): HomeModel =
-        syncHome(from, installed.keys, away = (from.ids() - installed.keys).filterTo(HashSet()) { disabledApp(this, it) != null })
+        syncHome(from, installed.keys, away(from, installed.keys))
+
+    private fun away(from: HomeModel, active: Set<String>): Set<String> =
+        (from.ids() - active).filterTo(HashSet()) { disabledApp(this, it) != null }
 
     private fun apply(next: HomeModel) {
         model = next

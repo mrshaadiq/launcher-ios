@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.widget.ImageView
 import android.text.TextUtils
@@ -179,7 +180,8 @@ class ControlPanel(
         if (glass == null) panelCard(ctx, (radius / ctx.dp(1)).toInt(), Tokens.GLASS_MEDIUM)
         else GlassDrawable(view, radius, 0.13f) { glass }
 
-    private class Toggle(val icon: Int, val name: String, val on: Boolean, val color: Int, val intent: Intent)
+    /** [on] null berarti keadaannya tidak diketahui. */
+    private class Toggle(val icon: Int, val name: String, val on: Boolean?, val color: Int, val intent: Intent)
 
     private val toggles: List<Toggle> by lazy {
         fun on(key: String) = runCatching { Settings.Global.getInt(ctx.contentResolver, key, 0) != 0 }.getOrDefault(false)
@@ -193,11 +195,11 @@ class ControlPanel(
                 Intent(Settings.ACTION_BLUETOOTH_SETTINGS)),
             Toggle(R.drawable.ic_cc_nfc, "NFC", ctx.getSystemService(NfcManager::class.java)?.defaultAdapter?.isEnabled == true, BLUE,
                 Intent(Settings.Panel.ACTION_NFC)),
-            Toggle(R.drawable.ic_cc_hotspot, "Hotspot", false, GREEN, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            Toggle(R.drawable.ic_cc_hotspot, "Hotspot", hotspotOn(sharedConnections(ctx)), GREEN, Intent(Settings.ACTION_WIRELESS_SETTINGS))
         )
     }
 
-    private fun toggleButton(t: Toggle) = round(t.icon, t.name) { open(t.intent) }.also { paint(it, t.on, t.color, Color.WHITE, inCard = true) }
+    private fun toggleButton(t: Toggle) = round(t.icon, t.name) { open(t.intent) }.also { paint(it, t.on == true, t.color, Color.WHITE, inCard = true) }
 
     /** Kartu 2x2: mode pesawat, data, Wi-Fi, Bluetooth. Ketukan membuka layar sistemnya, ditahan membentang. */
     private fun connectivity(): Pair<View, Int> {
@@ -240,8 +242,7 @@ class ControlPanel(
                 }
                 cell.addView(toggleButton(toggle), LinearLayout.LayoutParams(ctx.dp(62), ctx.dp(62)).apply { bottomMargin = ctx.dp(8) })
                 cell.addView(label(toggle.name, 14f, Color.WHITE))
-                // Hotspot tidak bisa dibaca aplikasi biasa, jadi keadaannya tidak ditulis.
-                if (toggle.name != "Hotspot") cell.addView(label(if (toggle.on) "Nyala" else "Mati", 13f, Color.argb(160, 255, 255, 255)))
+                if (toggle.on != null) cell.addView(label(if (toggle.on) "Nyala" else "Mati", 13f, Color.argb(160, 255, 255, 255)))
                 row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
             large.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -492,3 +493,11 @@ class ControlPanel(
         val PURPLE = Tokens.INDIGO
     }
 }
+
+/** Hotspot menyala kalau ada koneksi yang dibagikan selain lewat USB atau Bluetooth. Null kalau belum ada kabar dari sistem. */
+fun hotspotOn(shared: List<String>?): Boolean? =
+    shared?.any { name -> listOf("usb", "rndis", "ncm", "bt").none { name.startsWith(it) } }
+
+/** Android menyimpan siaran terakhir soal koneksi yang dibagikan, jadi keadaannya bisa dibaca tanpa izin. */
+private fun sharedConnections(context: Context): List<String>? =
+    context.registerReceiver(null, IntentFilter("android.net.conn.TETHER_STATE_CHANGED"))?.getStringArrayListExtra("tetherArray")

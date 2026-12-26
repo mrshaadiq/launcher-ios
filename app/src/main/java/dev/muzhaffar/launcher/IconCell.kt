@@ -42,7 +42,19 @@ class IconCell(context: Context, private val showLabel: Boolean = true) : Linear
         if (!showLabel) label.visibility = GONE
     }
 
+    private var redraw: (() -> Unit)? = null
+
+    /** Menggambar ulang ikon yang isinya berubah (Jam, Kalender), sendiri atau di dalam folder. Yang lain dibiarkan. */
+    fun refreshLive() = redraw?.invoke()
+
     fun show(slot: Slot?, installed: Map<String, LauncherActivityInfo>) {
+        val ids = when (slot) {
+            is Slot.App -> listOf(slot.id)
+            is Slot.Folder -> slot.ids.take(9)
+            else -> emptyList()
+        }
+        val live = ids.any { SystemIcons.cacheKey(SystemIcons.roleOf(context, it), it) != it }
+        redraw = if (live) ({ show(slot, installed) }) else null
         icon.imageAlpha = 255
         when (slot) {
             is Slot.App -> {

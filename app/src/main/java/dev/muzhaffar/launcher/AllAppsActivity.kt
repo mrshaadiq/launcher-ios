@@ -33,7 +33,7 @@ class AllAppsActivity : Activity() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-        installed = loadInstalled(this)
+        installed = HomeActivity.apps() ?: loadInstalled(this)
 
         val search = EditText(this).apply {
             hint = "Cari"
