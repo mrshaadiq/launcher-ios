@@ -19,6 +19,7 @@
     </queries>
 
     <application
+        android:icon="@drawable/ic_beranda"
         android:label="Beranda"
         android:supportsRtl="true"
         android:theme="@style/Theme.Beranda">

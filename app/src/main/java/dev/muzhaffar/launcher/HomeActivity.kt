@@ -151,6 +151,10 @@ class HomeActivity : Activity() {
             drawnState = ""
         }
         if (installed.isEmpty()) refresh() else root.postDelayed(lateRefresh, 700)
+        if (!Prefs.get(this).getBoolean(Prefs.SETUP_SEEN, false)) {
+            Prefs.get(this).edit().putBoolean(Prefs.SETUP_SEEN, true).apply()
+            if (!Setup.complete(this)) startActivity(Setup.intent(this))
+        }
         PanelService.onHome()
         val left = PanelService.takeLeft()
         returnToIcon(left)
@@ -304,7 +308,10 @@ class HomeActivity : Activity() {
                     // Seperti iOS: dari bagian atas membuka panel (kanan = pusat kontrol), selain itu pencarian.
                     val screen = resources.displayMetrics
                     pulling = fromTop() && PanelService.open(control = downX > screen.widthPixels / 2)
-                    if (!pulling) {
+                    if (!pulling && fromTop() && !Setup.panelOn(this) && Prefs.panelEnabled(this)) {
+                        // Panel butuh izin; jangan diam-diam membuka pencarian.
+                        startActivity(Setup.intent(this))
+                    } else if (!pulling) {
                         startActivity(Intent(this, AllAppsActivity::class.java))
                     }
                     return true

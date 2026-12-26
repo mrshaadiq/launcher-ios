@@ -21,6 +21,9 @@ object Prefs {
     /** Pemindah aplikasi gaya iOS, menggantikan tampilan recents bawaan. */
     fun switcherEnabled(context: Context): Boolean = get(context).getBoolean(SWITCHER_ENABLED, true)
 
+    /** Halaman penyiapan sudah pernah dibuka otomatis; setelah itu hanya lewat Pengaturan. */
+    const val SETUP_SEEN = "setup_seen"
+
     const val APPEARANCE = "appearance"
 
     /** 0 = ikut sistem, 1 = terang, 2 = gelap. */

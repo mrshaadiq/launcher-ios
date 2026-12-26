@@ -38,9 +38,10 @@ import android.widget.Toast
  */
 class SettingsActivity : Activity() {
 
-    private companion object {
+    companion object {
         const val REQ_WALLPAPER = 1
         const val REQ_TONE = 2
+        const val REQ_HOME = 4
         const val REQ_BLUETOOTH = 3
         const val PAGE = "page"
     }
@@ -548,10 +549,11 @@ class SettingsActivity : Activity() {
         toast("Layar ini tidak tersedia di HP ini")
     }
 
-    fun listens(service: Class<*>, key: String): Boolean {
-        val me = ComponentName(this, service)
-        return Settings.Secure.getString(contentResolver, key).orEmpty().split(':')
-            .any { ComponentName.unflattenFromString(it) == me }
+    /** Dialog Android "jadikan aplikasi layar utama"; kalau HP tidak punya, buka layar pilihannya. */
+    fun askHome() {
+        val ask = getSystemService(android.app.role.RoleManager::class.java)
+            .createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME)
+        if (runCatching { startActivityForResult(ask, REQ_HOME) }.isFailure) openFirst(Intent(Settings.ACTION_HOME_SETTINGS))
     }
 
     /** Pemilih foto Android, tanpa izin akses file. */

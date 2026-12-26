@@ -41,6 +41,8 @@ class SettingGroup(val rows: List<SettingRow>, val header: String? = null, val f
 
 enum class SettingPage(val title: String, val icon: Int = 0, val color: Int = 0, val intro: String? = null) {
     ROOT("Pengaturan"),
+    SETUP("Siapkan Beranda", R.drawable.ic_set_home, SettingColors.INDIGO,
+        "Nyalakan ketiganya supaya gestur pulang, Pusat Kontrol, panel notifikasi, dan pemindah app bekerja."),
     GENERAL("Umum", R.drawable.ic_set_general, SettingColors.GRAY,
         "Kelola pengaturan keseluruhan HP, seperti pembaruan perangkat lunak, bahasa, papan ketik, dan lainnya."),
     ABOUT("Mengenai", R.drawable.ic_set_info, SettingColors.GRAY),
@@ -96,6 +98,7 @@ class SettingsContent(private val host: SettingsActivity) {
 
     fun of(page: SettingPage): List<SettingGroup> = when (page) {
         SettingPage.ROOT -> root()
+        SettingPage.SETUP -> setup()
         SettingPage.GENERAL -> general()
         SettingPage.ABOUT -> about()
         SettingPage.CONTROL -> control()
@@ -117,8 +120,29 @@ class SettingsContent(private val host: SettingsActivity) {
         SettingPage.APPNOTIF -> apps { pkg -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg) }
     }
 
-    private fun root() = listOf(
+    private fun setup() = listOf(
+        SettingGroup(listOf(homeApp("Jadikan Layar Utama")),
+            footer = "Tombol dan gestur pulang membuka Beranda, bukan launcher bawaan HP."),
+        SettingGroup(listOf(accessibility("Pusat Kontrol & Panel")),
+            footer = "Buka Pusat kontrol Beranda di daftar app terpasang, lalu nyalakan. Izin ini membuat Beranda bisa menggambar panel di atas app lain dan memotret layar untuk kartu pemindah app. Tidak ada yang dikirim keluar HP."),
+        SettingGroup(listOf(notifAccess("Notifikasi & Musik")),
+            footer = "Notifikasi dan lagu yang diputar tampil di panel dan layar kunci."),
+        SettingGroup(listOf(SettingRow("Ubah Setelan Sistem", value = { given(Settings.System.canWrite(host)) }) {
+            host.openFirst(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${host.packageName}")))
+        }), footer = "Opsional. Untuk kecerahan, rotasi, dan kunci otomatis.")
+    )
+
+    private fun homeApp(title: String) = SettingRow(title, value = { if (Setup.isHome(host)) "Aktif" else "Belum" }) {
+        if (Setup.isHome(host)) host.openFirst(setting(Settings.ACTION_HOME_SETTINGS)) else host.askHome()
+    }
+
+    private fun notifAccess(title: String) = SettingRow(title, value = { given(Setup.notifOn(host)) }) {
+        host.openFirst(Setup.notifications(host), setting(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    private fun root() = listOfNotNull(
         SettingGroup(listOf(SettingRow(deviceName(), view = { host.profileCard(deviceName()) }) { host.push(SettingPage.ABOUT) })),
+        if (Setup.complete(host)) null else SettingGroup(listOf(page(SettingPage.SETUP))),
         SettingGroup(listOf(
             link("Mode Pesawat", R.drawable.ic_cc_airplane, Tokens.ORANGE, setting(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) {
                 flag(Settings.Global.AIRPLANE_MODE_ON)
@@ -223,7 +247,7 @@ class SettingsContent(private val host: SettingsActivity) {
     )
 
     private fun home() = listOf(
-        SettingGroup(listOf(SettingRow("App Layar Utama") { host.openFirst(setting(Settings.ACTION_HOME_SETTINGS)) }),
+        SettingGroup(listOf(homeApp("App Layar Utama")),
             footer = "Pilih Beranda supaya tombol dan gestur pulang membukanya."),
         SettingGroup(listOf(prefToggle("Pemindah App Gaya iOS", Prefs.SWITCHER_ENABLED, Prefs::switcherEnabled), accessibility()),
             footer = "Usap ke atas dari tepi bawah lalu tahan. Beranda mencatat app yang baru dibuka dan memotret layarnya untuk kartu. Urutan app disimpan di HP. Potret hanya ada di memori dan tidak dikirim.")
@@ -237,9 +261,7 @@ class SettingsContent(private val host: SettingsActivity) {
     )
 
     private fun notifications() = listOf(
-        SettingGroup(listOf(SettingRow("Akses Notifikasi", value = { given(host.listens(NotifService::class.java, "enabled_notification_listeners")) }) {
-            host.openFirst(setting(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        }), footer = "Dibutuhkan supaya notifikasi dan pemutar musik tampil di Beranda."),
+        SettingGroup(listOf(notifAccess("Akses Notifikasi")), footer = "Dibutuhkan supaya notifikasi dan pemutar musik tampil di Beranda."),
         SettingGroup(listOf(
             plain(SettingPage.APPNOTIF)
         ))
@@ -425,9 +447,9 @@ class SettingsContent(private val host: SettingsActivity) {
         val SCALES = listOf(0.85f to "Kecil", 1f to "Bawaan", 1.15f to "Besar", 1.3f to "Lebih Besar")
     }
 
-    private fun accessibility() = SettingRow("Aksesibilitas", value = {
-        given(host.listens(PanelService::class.java, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES))
-    }) { host.openFirst(setting(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+    private fun accessibility(title: String = "Aksesibilitas") = SettingRow(title, value = { given(Setup.panelOn(host)) }) {
+        host.openFirst(Setup.accessibility(host))
+    }
 
     private fun given(on: Boolean) = if (on) "Diizinkan" else "Belum"
 
