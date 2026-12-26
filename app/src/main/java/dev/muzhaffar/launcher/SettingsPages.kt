@@ -129,8 +129,21 @@ class SettingsContent(private val host: SettingsActivity) {
             footer = "Notifikasi dan lagu yang diputar tampil di panel dan layar kunci."),
         SettingGroup(listOf(SettingRow("Ubah Setelan Sistem", value = { given(Settings.System.canWrite(host)) }) {
             host.openFirst(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${host.packageName}")))
-        }), footer = "Opsional. Untuk kecerahan, rotasi, dan kunci otomatis.")
+        }), footer = "Opsional. Untuk kecerahan, rotasi, dan kunci otomatis."),
+        takeover()
     )
+
+    private fun takeover() = SettingGroup(listOf(SettingRow("Ambil Alih Panel Bawaan", value = {
+        when (Kuasa.state(host)) {
+            Kuasa.State.TIDAK_TERPASANG -> "Pasang Shizuku"
+            Kuasa.State.TIDAK_JALAN -> "Shizuku Mati"
+            Kuasa.State.BELUM_DIIZINKAN -> "Beri Izin"
+            Kuasa.State.SIAP -> "Siap"
+        }
+    }) {
+        val next = Kuasa.next(host)
+        if (next.isEmpty()) Kuasa.askPermission() else host.openFirst(*next.toTypedArray())
+    }), footer = "Opsional, lewat app Shizuku. Panel bawaan HP kembali sendiri kalau Beranda atau Shizuku berhenti. Shizuku memerlukan debugging, dan sebagian app bank menolak jalan selama debugging aktif.")
 
     private fun homeApp(title: String) = SettingRow(title, value = { if (Setup.isHome(host)) "Aktif" else "Belum" }) {
         if (Setup.isHome(host)) host.openFirst(setting(Settings.ACTION_HOME_SETTINGS)) else host.askHome()
@@ -222,7 +235,8 @@ class SettingsContent(private val host: SettingsActivity) {
         }, SettingRow("Jangan Ganggu", value = {
             given(host.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted)
         }) { host.openFirst(setting(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }),
-            header = "Izin", footer = "Tanpa izin aksesibilitas, geseran dari tepi atas tidak berfungsi.")
+            header = "Izin", footer = "Tanpa izin aksesibilitas, geseran dari tepi atas tidak berfungsi."),
+        takeover()
     )
 
     private fun display() = listOf(

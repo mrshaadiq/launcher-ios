@@ -1,1 +1,2 @@
-# Aturan R8 untuk Beranda. Kosong untuk sekarang.
+# Dibuat Shizuku lewat namanya, di proses terpisah.
+-keep class dev.muzhaffar.launcher.KuasaService { <init>(); }

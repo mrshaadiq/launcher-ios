@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Hanya adb yang boleh memanggilnya. -->
+        <receiver
+            android:name=".KuasaUjiReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="dev.muzhaffar.launcher.UJI_KUASA" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
