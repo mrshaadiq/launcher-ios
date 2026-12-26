@@ -1,5 +1,10 @@
 package dev.muzhaffar.launcher
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.content.Context
@@ -20,7 +25,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.dynamicanimation.animation.DynamicAnimation
-import java.util.Date
 import kotlin.math.abs
 
 /** Kartu translusen dengan tepi terang, untuk latar yang tidak punya sumber kaca. */
@@ -38,6 +42,18 @@ fun notificationAge(now: Long, posted: Long, clock: (Long) -> String): String {
         minutes < 60 -> "$minutes mnt lalu"
         minutes < 4 * 60 -> "${minutes / 60} jam lalu"
         else -> clock(posted)
+    }
+}
+
+/** Jam untuk hari ini, "Kemarin" plus jam, atau tanggal. Selalu format Indonesia, tidak ikut bahasa sistem. */
+fun notificationClock(now: Long, posted: Long, is24: Boolean, zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = Instant.ofEpochMilli(posted).atZone(zone)
+    val days = ChronoUnit.DAYS.between(at.toLocalDate(), Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
+    val time = at.format(DateTimeFormatter.ofPattern(if (is24) "HH.mm" else "h.mm"))
+    return when {
+        days <= 0 -> time
+        days == 1L -> "Kemarin $time"
+        else -> at.format(DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("id-ID")))
     }
 }
 
@@ -66,11 +82,12 @@ class NotificationStack(
 
     fun refresh() {
         removeAllViews()
-        val groups = NotifService.active.values.toList().asReversed()
+        // Terbaru di atas, baik di dalam tumpukan maupun antar-app.
+        val groups = NotifService.active.values.sortedByDescending { it.postTime }
             .groupBy { it.packageName }.mapValues { (_, items) ->
                 // Ringkasan grup bikinan sistem biasanya kosong; cukup tampil kalau tidak ada isinya.
                 items.filterNot { it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 }.ifEmpty { items.take(1) }
-            }
+            }.entries.sortedByDescending { it.value.first().postTime }.associate { it.key to it.value }
         expanded.retainAll(groups.filterValues { it.size > 1 }.keys)
         if (groups.isEmpty()) {
             confirmClear = false
@@ -212,7 +229,7 @@ class NotificationStack(
             maxLines = 1
         }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val age = notificationAge(System.currentTimeMillis(), sbn.postTime) {
-            DateFormat.getTimeFormat(context).format(Date(it))
+            notificationClock(System.currentTimeMillis(), it, DateFormat.is24HourFormat(context))
         }
         head.addView(text(age, 13f, Color.argb(170, 255, 255, 255)))
         texts.addView(head)

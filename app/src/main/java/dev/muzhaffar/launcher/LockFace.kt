@@ -85,6 +85,9 @@ class LockFace(
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_ALWAYS
             clipToPadding = false
+            // Kartu memudar di bawah jam, tidak terpotong tegas.
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(context.dp(36))
             addView(notifications)
         }
         addView(scroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = context.dp(12) })
