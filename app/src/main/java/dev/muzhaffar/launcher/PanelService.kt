@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.LauncherApps
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -31,6 +32,13 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import java.util.concurrent.Executors
+
+/**
+ * Letak garis penarik panel, dari atas layar. Menumpang di bagian bawah status bar, jadi ketukan ke app di bawahnya
+ * tidak pernah tertelan, dan sisa di atasnya tetap milik panel sistem. Null saat mendatar: game dan video jangan terganggu.
+ */
+fun edgeStrip(statusBar: Int, wanted: Int, landscape: Boolean): IntRange? =
+    if (landscape) null else statusBar - minOf(wanted, statusBar * 2 / 3) until statusBar
 
 /**
  * Menangkap geseran dari tepi atas layar dan menampilkan panel: separuh kanan = pusat kontrol,
@@ -190,13 +198,18 @@ class PanelService : AccessibilityService() {
 
     /** Garis tepi dipasang hanya kalau pusat kontrol aktif di pengaturan launcher. */
     private fun applyEnabled() {
-        if (Prefs.panelEnabled(this)) {
-            if (strip == null) addStrip()
-        } else {
-            removePanel()
-            strip?.let { windowManager?.removeView(it) }
-            strip = null
-        }
+        if (!Prefs.panelEnabled(this)) removePanel()
+        strip?.let { windowManager?.removeView(it) }
+        strip = null
+        if (!Prefs.panelEnabled(this)) return
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        edgeStrip(statusBarHeight(), dp(24), landscape)?.let { addStrip(it) }
+    }
+
+    /** Layar diputar: garisnya disembunyikan atau dipasang lagi. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (windowManager != null) applyEnabled()
     }
 
     // ---- Pemindah aplikasi ----
@@ -421,8 +434,8 @@ class PanelService : AccessibilityService() {
         super.onDestroy()
     }
 
-    /** Garis tipis di tepi atas. Geseran ke bawah menarik panel. */
-    private fun addStrip() {
+    /** Garis tipis di atas status bar. Geseran ke bawah menarik panel. */
+    private fun addStrip(at: IntRange) {
         val view = View(this)
         var downY = 0f
         var opened = false
@@ -456,14 +469,16 @@ class PanelService : AccessibilityService() {
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
-            dp(24),
+            at.last - at.first + 1,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP
-            // Status bar sistem menangkap sentuhan di atasnya lebih dulu, jadi garis ini ditaruh tepat di bawahnya.
-            y = this@PanelService.statusBarHeight()
+            // Tanpa ini Android mendorong garisnya ke bawah status bar.
+            fitInsetsTypes = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            y = at.first
         }
 
         windowManager?.addView(view, lp)
