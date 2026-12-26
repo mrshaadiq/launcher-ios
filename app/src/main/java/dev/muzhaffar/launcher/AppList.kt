@@ -2,8 +2,10 @@ package dev.muzhaffar.launcher
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.os.Process
 import android.widget.Toast
 
@@ -35,6 +37,14 @@ fun launchApp(context: Context, info: LauncherActivityInfo, from: android.view.V
         Toast.makeText(context, "Aplikasi tidak bisa dibuka", Toast.LENGTH_SHORT).show()
         return false
     }
+}
+
+/** Aplikasi yang masih terpasang tapi sedang dinonaktifkan. Null kalau aktif, sudah dicopot, atau layarnya sudah tidak ada. */
+fun disabledApp(context: Context, id: String): ActivityInfo? {
+    val component = componentOf(id) ?: return null
+    return runCatching {
+        context.packageManager.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS)
+    }.getOrNull()?.takeIf { !it.applicationInfo.enabled }
 }
 
 fun componentOf(id: String): ComponentName? = ComponentName.unflattenFromString(id)

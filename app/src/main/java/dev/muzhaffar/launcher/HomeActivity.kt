@@ -25,6 +25,7 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
@@ -183,7 +184,11 @@ class HomeActivity : Activity() {
     // ---- Animasi buka dan tutup aplikasi ----
 
     private fun openApp(id: String, box: IconCell) {
-        val info = installed[id] ?: return
+        val info = installed[id]
+        if (info == null) {
+            Toast.makeText(this, "Aplikasi ini sedang dinonaktifkan", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (launch != null) return
         launch = card(info.componentName, box).also {
             it.open {
@@ -345,10 +350,13 @@ class HomeActivity : Activity() {
         drawnState = state
         installed = now
         val saved = HomeStore.load(file) ?: starterHome(installed.keys, SystemIcons.starters(this, installed.keys))
-        model = syncHome(saved.reserveRows(widgets.rows()), installed.keys)
+        model = sync(saved.reserveRows(widgets.rows()))
         HomeStore.save(file, model)
         redraw()
     }
+
+    private fun sync(from: HomeModel): HomeModel =
+        syncHome(from, installed.keys, away = (from.ids() - installed.keys).filterTo(HashSet()) { disabledApp(this, it) != null })
 
     private fun apply(next: HomeModel) {
         model = next
@@ -470,13 +478,13 @@ class HomeActivity : Activity() {
         if (editing == value) return
         editing = value
         done.visibility = if (value) View.VISIBLE else View.GONE
-        if (redraw) apply(syncHome(model, installed.keys))
+        if (redraw) apply(sync(model))
     }
 
     private fun iconMenu(pos: Pos) {
         val slot = model.slotAt(pos) ?: return
         val title = when (slot) {
-            is Slot.App -> installed[slot.id]?.name(this) ?: "Aplikasi"
+            is Slot.App -> installed[slot.id]?.name(this) ?: disabledApp(this, slot.id)?.loadLabel(packageManager) ?: "Aplikasi"
             is Slot.Folder -> slot.name
             Slot.Blocked -> return
         }
@@ -626,7 +634,7 @@ class HomeActivity : Activity() {
                 box.setOnClickListener { openApp(id, box) }
                 box.setOnLongClickListener {
                     AlertDialog.Builder(this@HomeActivity).setItems(arrayOf("Tambahkan ke home", "Info aplikasi")) { _, which ->
-                        if (which == 0) apply(syncHome(model.copy(hidden = model.hidden - id), installed.keys))
+                        if (which == 0) apply(sync(model.copy(hidden = model.hidden - id)))
                         else appInfo(id)
                     }.show()
                     true

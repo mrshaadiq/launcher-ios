@@ -43,13 +43,16 @@ class IconCell(context: Context, private val showLabel: Boolean = true) : Linear
     }
 
     fun show(slot: Slot?, installed: Map<String, LauncherActivityInfo>) {
+        icon.imageAlpha = 255
         when (slot) {
             is Slot.App -> {
                 val info = installed[slot.id]
                 icon.background = null
                 icon.setPadding(0, 0, 0, 0)
                 icon.setImageBitmap(bitmap(slot.id, info))
-                label.text = info?.name(context) ?: "(dicopot)"
+                // Dinonaktifkan: tetap di tempatnya, tapi redup.
+                if (info == null) icon.imageAlpha = 110
+                label.text = info?.name(context) ?: disabledApp(context, slot.id)?.loadLabel(context.packageManager) ?: "(dicopot)"
             }
             is Slot.Folder -> {
                 icon.background = GlassDrawable(icon, size * 0.25f, 0.3f)
@@ -72,8 +75,8 @@ class IconCell(context: Context, private val showLabel: Boolean = true) : Linear
         val disk = if (role == null && !own && info != null) AppIcons.file(context, id, info.applicationInfo.sourceDir, size) else null
         return AppIcons.get(SystemIcons.cacheKey(role, id), size, bleed = own || role != null, disk = disk) {
             when {
-                info == null -> null
                 role != null -> SystemIcons.drawable(context, role)
+                info == null -> disabledApp(context, id)?.loadIcon(context.packageManager)
                 else -> info.getIcon(resources.displayMetrics.densityDpi)
             }
         }

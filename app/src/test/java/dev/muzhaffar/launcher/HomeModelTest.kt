@@ -78,4 +78,28 @@ class HomeModelTest {
         assertEquals(listOf("telepon", "web", "pesan", "musik"), home.dock)
         assertEquals(listOf("kamera", "jam", "a"), home.pages[0].filterIsInstance<Slot.App>().map { it.id })
     }
+
+    private val folderPage = listOf(Slot.Folder("Alat", listOf("a/A", "b/B")), Slot.App("c/C")) + List(HomeModel.PER_PAGE - 2) { null }
+
+    @Test
+    fun `app yang sedang nonaktif tetap di folder dan kotaknya`() {
+        val m = HomeModel(pages = listOf(folderPage), dock = listOf("d/D", null, null, null))
+        val after = syncHome(m, installed = setOf("a/A"), away = setOf("b/B", "c/C", "d/D"))
+        assertEquals(m, after)
+    }
+
+    @Test
+    fun `app nonaktif yang disembunyikan tetap tersembunyi`() {
+        val m = HomeModel(pages = listOf(folderPage), dock = List(HomeModel.DOCK_SIZE) { null }, hidden = setOf("x/X"))
+        val after = syncHome(m, installed = setOf("a/A", "b/B", "c/C"), away = setOf("x/X"))
+        assertEquals(setOf("x/X"), after.hidden)
+    }
+
+    @Test
+    fun `app baru tidak masuk ke dock yang sengaja dikosongkan`() {
+        val m = HomeModel(pages = listOf(folderPage), dock = listOf("d/D", null, null, null))
+        val after = syncHome(m, setOf("a/A", "b/B", "c/C", "d/D", "baru/B"))
+        assertEquals(listOf("d/D", null, null, null), after.dock)
+        assertEquals(Slot.App("baru/B"), after.pages[0][2])
+    }
 }

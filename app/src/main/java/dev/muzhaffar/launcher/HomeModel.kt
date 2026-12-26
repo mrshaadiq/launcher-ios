@@ -35,6 +35,17 @@ data class HomeModel(
     }
 }
 
+/** Semua aplikasi yang disebut susunan ini, termasuk yang disembunyikan. */
+fun HomeModel.ids(): Set<String> = buildSet {
+    for (slot in pages.flatten()) when (slot) {
+        is Slot.App -> add(slot.id)
+        is Slot.Folder -> addAll(slot.ids)
+        else -> {}
+    }
+    addAll(dock.filterNotNull())
+    addAll(hidden)
+}
+
 /**
  * Susunan pertama kali: empat aplikasi terpenting di dock, sisa aplikasi bawaan di awal halaman satu.
  * [starters] urut dari yang paling penting; aplikasi lain menyusul lewat [syncHome].
@@ -53,19 +64,21 @@ fun starterHome(installed: Set<String>, starters: List<String>): HomeModel {
  * Menyesuaikan susunan dengan daftar aplikasi yang terpasang sekarang:
  * - aplikasi yang sudah dicopot dikosongkan dari grid dan dock,
  * - aplikasi baru ditaruh di kotak kosong pertama, membuat halaman baru bila perlu.
- * Aplikasi yang masih ada tetap di tempatnya.
+ * Aplikasi yang masih ada tetap di tempatnya, termasuk yang sedang dinonaktifkan ([away]).
+ * Dock hanya diisi otomatis saat susunannya masih kosong sama sekali.
  */
-fun syncHome(model: HomeModel, installed: Set<String>): HomeModel {
+fun syncHome(model: HomeModel, installed: Set<String>, away: Set<String> = emptySet()): HomeModel {
     val present = mutableSetOf<String>()
+    val known = installed + away
 
     val pages = model.pages.map { page ->
         page.map { slot ->
             when (slot) {
                 null -> null
                 Slot.Blocked -> slot
-                is Slot.App -> if (slot.id in installed && present.add(slot.id)) slot else null
+                is Slot.App -> if (slot.id in known && present.add(slot.id)) slot else null
                 is Slot.Folder -> {
-                    val kept = slot.ids.filter { it in installed && present.add(it) }
+                    val kept = slot.ids.filter { it in known && present.add(it) }
                     when {
                         kept.isEmpty() -> null
                         kept.size == 1 -> Slot.App(kept[0])
@@ -77,15 +90,16 @@ fun syncHome(model: HomeModel, installed: Set<String>): HomeModel {
     }.toMutableList()
 
     val dock = model.dock.map { id ->
-        if (id != null && id in installed && present.add(id)) id else null
+        if (id != null && id in known && present.add(id)) id else null
     }.toMutableList()
 
     // Aplikasi yang belum punya tempat di mana pun.
     val fresh = installed.filter { it !in present && it !in model.hidden }
     val queue = fresh.toMutableList()
 
+    val blank = present.isEmpty()
     for (i in dock.indices) {
-        if (dock[i] == null && queue.isNotEmpty()) dock[i] = queue.removeAt(0)
+        if (blank && dock[i] == null && queue.isNotEmpty()) dock[i] = queue.removeAt(0)
     }
 
     for (page in pages) {
@@ -108,6 +122,6 @@ fun syncHome(model: HomeModel, installed: Set<String>): HomeModel {
     return HomeModel(
         pages = pages.map { it.toList() },
         dock = dock.toList(),
-        hidden = model.hidden.filter { it in installed }.toSet()
+        hidden = model.hidden.filter { it in known }.toSet()
     )
 }
