@@ -81,7 +81,8 @@ object Kuasa {
     /** Membuka langkah berikutnya: memasang Shizuku, menjalankannya, atau memberi izin. */
     fun next(context: Context): List<Intent> = when (state(context)) {
         State.TIDAK_TERPASANG -> listOf(
-            Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$SHIZUKU")),
+            // Tanpa nama paket, toko bawaan HP bisa merebutnya.
+            Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$SHIZUKU")).setPackage("com.android.vending"),
             Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$SHIZUKU"))
         )
         // Pernah ditolak permanen: izinnya hanya bisa dibuka dari dalam Shizuku.
@@ -127,6 +128,19 @@ object Kuasa {
             val at = SystemClock.uptimeMillis()
             main.post { Panel.front(pkg, screen, at) }
         }
+
+        override fun edge(action: Int, x: Float, y: Float, at: Long) {
+            main.post { onEdge?.invoke(action, x, y, at) }
+        }
+    }
+
+    /** Sentuhan tepi bawah dari layar sentuhnya langsung, di HP yang menahannya. */
+    private var onEdge: ((Int, Float, Float, Long) -> Unit)? = null
+
+    /** [ready] menerima true kalau mulai sekarang sentuhan di sana datang lewat [touch], bukan lewat jendela. */
+    fun edge(zone: Int, width: Int, height: Int, touch: ((Int, Float, Float, Long) -> Unit)?, ready: (Boolean) -> Unit = {}) {
+        onEdge = touch
+        run({ it.edge(zone, width, height) }, ready)
     }
 
     private fun watch() {

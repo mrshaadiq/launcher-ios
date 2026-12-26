@@ -35,4 +35,10 @@ interface IKuasa {
 
     /** Selama terkunci: mendengarkan tombol daya, karena menu daya muncul di bawah gambar Beranda. */
     boolean guard(boolean on) = 10;
+
+    /**
+     * Mengabari sentuhan yang mulai di zone piksel terbawah langsung dari layar sentuhnya; 0 = berhenti. False kalau
+     * HP-nya tidak menahan sentuhan di sana, jadi sentuhan biasa sudah cukup.
+     */
+    boolean edge(int zone, int width, int height) = 11;
 }

@@ -17,6 +17,10 @@ import kotlin.system.exitProcess
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
 class KuasaService : IKuasa.Stub() {
 
+    init {
+        KuasaNama.forget()
+    }
+
     private val layar by lazy { KuasaLayar() }
     private val token = Binder()
     private var owner: IBinder? = null
@@ -102,6 +106,9 @@ class KuasaService : IKuasa.Stub() {
     override fun show(slot: Int, visible: Boolean): Boolean = runCatching { layar.show(slot, visible) }.isSuccess
 
     override fun guard(on: Boolean): Boolean = runCatching { layar.guard(on) }.isSuccess
+
+    override fun edge(zone: Int, width: Int, height: Int): Boolean =
+        runCatching { layar.edge(zone, width, height) }.onFailure { Log.w("Kuasa", "edge", it) }.getOrDefault(false)
 
     override fun destroy() {
         runCatching { apply(0, 0) }

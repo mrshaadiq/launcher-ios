@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Hanya untuk tahu sedang memakai Wi-Fi atau tidak; launcher tetap tanpa izin internet. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Keduanya hanya aktif kalau pengguna mengizinkannya sendiri di Setelan. -->
-    <uses-permission android:name="android.permission.WRITE_SETTINGS"
-        xmlns:tools="http://schemas.android.com/tools" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Diminta hanya saat halaman Bluetooth dipakai: daftar perangkat tersanding dan saklarnya. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -19,6 +19,8 @@
     </queries>
 
     <application
+        android:appComponentFactory=".KuasaNama"
+        tools:replace="android:appComponentFactory"
         android:icon="@drawable/ic_beranda"
         android:label="Beranda"
         android:supportsRtl="true"

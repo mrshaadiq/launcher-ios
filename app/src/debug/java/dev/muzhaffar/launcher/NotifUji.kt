@@ -39,7 +39,11 @@ object NotifUji {
             .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title).setContentText(text)
             .setContentIntent(answer(context, "buka", 9))
         when (kind) {
-            "batal" -> service.javaClass.methods.first { it.name == "cancelAllNotifications" }.invoke(service, SHELL, 0)
+            "batal" -> {
+                service.javaClass.methods.first { it.name == "cancelAllNotifications" }.invoke(service, SHELL, 0)
+                // Salurannya ikut dihapus, supaya tidak ada sisa di setelan HP yang dipakai menguji.
+                listOf("penting", "senyap").forEach { manager.deleteNotificationChannel(it) }
+            }
             "unduh" -> send(1, builder("senyap", "film.mp4", "$value% selesai").setOngoing(true).setOnlyAlertOnce(true)
                 .setProgress(100, value.toInt(), false).addAction(action(context, "Batalkan", 1)).build())
             "panggilan" -> send(2, builder("senyap", "Panggilan berlangsung", "Budi").setOngoing(true)

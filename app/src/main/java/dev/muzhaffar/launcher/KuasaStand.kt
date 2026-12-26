@@ -11,8 +11,10 @@ import android.os.IBinder
 import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.SurfaceControlViewHost
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import kotlin.math.abs
@@ -34,6 +36,35 @@ class KuasaStand(private val context: Context, private val token: IBinder) : Sta
     init {
         val screen = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         put(STAGE, stage, 0, screen.width(), screen.height(), visible = false)
+        val zone = context.dp(40)
+        Kuasa.edge(zone, screen.width(), screen.height(), ::edge) { if (it) stage.deaf = zone }
+    }
+
+    // ---- Sentuhan tepi bawah yang ditahan HP ----
+
+    private var gesture: HomeGesture? = null
+    private var target: ((MotionEvent) -> Unit)? = null
+    private var since = 0L
+
+    /** Hanya dalam posisi tegak: letaknya mengikuti layar sentuh, bukan putaran layar. */
+    private val direct get() = stage.deaf > 0 && display.rotation == Surface.ROTATION_0
+
+    private fun edge(action: Int, x: Float, y: Float, at: Long) {
+        if (action == MotionEvent.ACTION_DOWN) {
+            since = at
+            val line = gesture
+            target = when {
+                !direct || display.state != Display.STATE_ON -> null
+                stage.holds(x, y) -> stage::feed
+                line != null && y >= screenHeight - line.height -> { e -> line.dispatchTouchEvent(e) }
+                else -> null
+            }
+        }
+        val to = target ?: return
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) target = null
+        val event = MotionEvent.obtain(since, at, action, x, y, 0)
+        to(event)
+        event.recycle()
     }
 
     private fun put(slot: Int, view: View, y: Int, width: Int, height: Int, visible: Boolean = true) {
@@ -75,18 +106,29 @@ class KuasaStand(private val context: Context, private val token: IBinder) : Sta
     override fun addGesture(view: HomeGesture, height: Int) {
         // Panggung dibangunkan sejak jari menempel, jadi kartunya tidak terlambat muncul.
         view.onFinger = { stage.ready(it) }
-        put(BOTTOM, view, screenHeight - height, screenWidth, height)
+        gesture = view
+        // Jendelanya tetap ada supaya sentuhannya tidak jatuh ke app di bawahnya.
+        val gate = object : FrameLayout(context) {
+            override fun dispatchTouchEvent(e: MotionEvent) = direct || super.dispatchTouchEvent(e)
+        }
+        gate.addView(view)
+        put(BOTTOM, gate, screenHeight - height, screenWidth, height)
     }
 
     override fun removeGesture(view: HomeGesture) {
         view.onFinger = null
+        gesture = null
         stage.ready(false)
         clear(BOTTOM)
+        (view.parent as? ViewGroup)?.removeView(view)
     }
 
     override fun guard(on: Boolean) = Kuasa.ask { it.guard(on) }
 
-    override fun close() = hosts.keys.toList().forEach { clear(it) }
+    override fun close() {
+        Kuasa.edge(0, 0, 0, null)
+        hosts.keys.toList().forEach { clear(it) }
+    }
 
     private companion object {
         /** Urutan tumpukannya: panel yang terbuka didahulukan dari garis-garis tepi. */
@@ -141,7 +183,18 @@ private class Stage(context: Context, private val wake: (Boolean) -> Unit) : Fra
     private var downY = 0f
     private var taken = false
 
+    /** Setinggi ini dari bawah, sentuhannya datang lewat [feed]; yang lewat jendela sudah rusak dan dibuang. */
+    var deaf = 0
+    private var ignoring = false
+
+    fun holds(x: Float, y: Float) = slots.any { it.touchable && x >= it.left && x < it.right && y >= it.top && y < it.bottom }
+
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) ignoring = e.rawY >= height - deaf && display?.rotation == Surface.ROTATION_0
+        return ignoring || feed(e)
+    }
+
+    fun feed(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             downX = e.x
             downY = e.y

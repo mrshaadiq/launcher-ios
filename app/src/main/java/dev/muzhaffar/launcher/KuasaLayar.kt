@@ -14,6 +14,7 @@ import android.os.HandlerThread
 import android.os.MessageQueue.OnFileDescriptorEventListener
 import android.os.Parcel
 import android.os.Process
+import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import android.view.Display
@@ -106,19 +107,8 @@ class KuasaLayar {
     /** Layar sentuh juga ada di antara perangkat ini, tapi hanya tombol daya dan volume atas yang dilihat. */
     private fun listenButtons(): List<FileDescriptor> {
         val keys = PowerKeys()
-        val size = if (Process.is64Bit()) 24 else 16
-        val bytes = ByteBuffer.allocate(size * 64).order(ByteOrder.nativeOrder())
         return File("/dev/input").listFiles().orEmpty().mapNotNull { file ->
-            val fd = runCatching { Os.open(file.path, OsConstants.O_RDONLY or OsConstants.O_NONBLOCK, 0) }.getOrNull() ?: return@mapNotNull null
-            watcher.looper.queue.addOnFileDescriptorEventListener(fd, OnFileDescriptorEventListener.EVENT_INPUT) { _, _ ->
-                bytes.clear()
-                // Perangkatnya dicabut: berhenti mendengarkan yang satu ini saja.
-                val count = runCatching { Os.read(fd, bytes) }.getOrDefault(0)
-                for (at in 0..count - size step size) press(keys.read(
-                    bytes.getShort(at + size - 8).toInt(), bytes.getShort(at + size - 6).toInt(), bytes.getInt(at + size - 4)))
-                if (count > 0) OnFileDescriptorEventListener.EVENT_INPUT else 0
-            }
-            fd
+            follow(watcher, file.path) { type, code, value, _ -> press(keys.read(type, code, value)) }
         }
     }
 
@@ -129,6 +119,60 @@ class KuasaLayar {
             PowerKeys.Press.MENU -> watcher.post(menu)
             null -> {}
         }
+    }
+
+    // ---- Tepi bawah ----
+
+    private val toucher by lazy { Handler(HandlerThread("sentuh").apply { start() }.looper) }
+    private var screens = emptyList<FileDescriptor>()
+
+    /**
+     * XOS menahan sentuhan di tepi bawah sampai launcher bawaannya memutuskan, lalu membuang gerakannya. Karena gestur
+     * bawaannya mati, keputusan itu tidak pernah datang. Layar sentuhnya dibaca langsung, tanpa mengubah aturan XOS.
+     */
+    private val withheld by lazy {
+        runCatching { Class.forName("android.hardware.input.IInputManager").methods.any { it.name == "setSwipeUpChannelRegion" } }.getOrDefault(false)
+    }
+
+    @Synchronized
+    fun edge(zone: Int, width: Int, height: Int): Boolean {
+        for (fd in screens) {
+            toucher.looper.queue.removeOnFileDescriptorEventListener(fd)
+            runCatching { Os.close(fd) }
+        }
+        screens = emptyList()
+        if (zone <= 0 || !withheld) return false
+        val listing = ProcessBuilder("getevent", "-p").redirectErrorStream(true).start().inputStream.use { it.readBytes().decodeToString() }
+        screens = touchScreens(listing).mapNotNull { screen ->
+            val reader = TouchReader(screen.maxX, screen.maxY, width, height, zone)
+            follow(toucher, screen.path) { type, code, value, at ->
+                reader.read(type, code, value)?.let { news?.edge(it.action, it.x, it.y, at) }
+            }
+        }
+        return screens.isNotEmpty()
+    }
+
+    /** Membaca satu perangkat input selama masih tersambung. Null kalau tidak boleh dibuka. */
+    private fun follow(thread: Handler, path: String, onEvent: (Int, Int, Int, Long) -> Unit): FileDescriptor? {
+        val fd = runCatching { Os.open(path, OsConstants.O_RDONLY or OsConstants.O_NONBLOCK, 0) }.getOrNull() ?: return null
+        val size = if (Process.is64Bit()) 24 else 16
+        val bytes = ByteBuffer.allocate(size * 64).order(ByteOrder.nativeOrder())
+        thread.looper.queue.addOnFileDescriptorEventListener(fd, OnFileDescriptorEventListener.EVENT_INPUT) { _, _ ->
+            bytes.clear()
+            // Perangkatnya dicabut: berhenti mendengarkan yang satu ini saja.
+            val count = runCatching { Os.read(fd, bytes) }.getOrDefault(0)
+            val now = SystemClock.uptimeMillis()
+            val clock = System.currentTimeMillis()
+            for (at in 0..count - size step size) runCatching {
+                // Waktu dari kernel: saat HP sibuk kejadiannya datang menumpuk, dan kecepatan jarinya harus tetap benar.
+                val time = if (size == 24) bytes.getLong(at) * 1000 + bytes.getLong(at + 8) / 1000
+                    else bytes.getInt(at) * 1000L + bytes.getInt(at + 4) / 1000
+                val age = (clock - time).takeIf { it in 0..2000 } ?: 0
+                onEvent(bytes.getShort(at + size - 8).toInt(), bytes.getShort(at + size - 6).toInt(), bytes.getInt(at + size - 4), now - age)
+            }
+            if (count > 0) OnFileDescriptorEventListener.EVENT_INPUT else 0
+        }
+        return fd
     }
 
     // ---- Lapisan ----
@@ -176,6 +220,7 @@ class KuasaLayar {
     fun clear() {
         news = null
         guard(false)
+        runCatching { edge(0, 0, 0) }
         layers.values.forEach { drop(it) }
         layers.clear()
     }
