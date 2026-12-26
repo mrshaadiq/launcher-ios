@@ -40,9 +40,8 @@ fun groupMuted(grouped: Boolean, summary: Boolean, behavior: Int): Boolean = gro
     else -> false
 }
 
-/** Telepon masuk dan alarm: banner-nya tidak boleh hilang sendiri. */
-val StatusBarNotification.insistent: Boolean
-    get() = notification.fullScreenIntent != null || isOngoing && notification.category == Notification.CATEGORY_CALL
+/** Telepon masuk dan alarm: banner-nya tidak boleh hilang sendiri. Panggilan yang sudah dijawab tidak termasuk. */
+val StatusBarNotification.insistent: Boolean get() = notification.fullScreenIntent != null
 
 /** Mengirim atas nama Beranda yang sedang tampil; app pengirimnya di latar dan tidak boleh membuka layar sendiri. */
 fun PendingIntent.fire(context: Context, fill: Intent? = null): Boolean = runCatching {
@@ -155,7 +154,8 @@ class BannerView(
     private val card = LinearLayout(context)
     private val head = NotificationHead(context, lines = 2)
     private val buttons = LinearLayout(context)
-    private var leaving = false
+    var leaving = false
+        private set
     private val expire = Runnable { leave() }
 
     init {

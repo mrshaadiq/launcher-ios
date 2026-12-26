@@ -398,6 +398,9 @@ class PanelService : AccessibilityService() {
     // ---- Banner dan rincian notifikasi ----
 
     private var banner: BannerView? = null
+
+    /** Notifikasi yang potret latarnya sedang diambil. */
+    private var coming: String? = null
     private var detail: NotificationDetail? = null
 
     /** Potret layar yang diburamkan, untuk latar. Null kalau app-nya melarang. */
@@ -417,19 +420,23 @@ class PanelService : AccessibilityService() {
      */
     private fun showBanner(sbn: StatusBarNotification) {
         if (locked || lock != null || !Kuasa.held.takesPanel) return
-        val now = banner
+        val now = banner?.takeUnless { it.leaving }
         if (now?.sbn?.key == sbn.key) return now.bind(sbn)
         if (!sbn.insistent) {
             // Telepon yang belum dijawab tidak boleh tergeser pesan. Di panel notifikasi, kartunya sudah tampil di daftar.
             if (now?.sbn?.insistent == true || frame != null || detail != null) return
         } else closePanel()
+        if (coming == sbn.key) return
+        coming = sbn.key
         blurredScreen { shot ->
+            if (coming == sbn.key) coming = null
             // Potretnya datang belakangan; notifikasinya bisa sudah hilang atau HP sudah terkunci.
-            if (locked || sbn.key !in NotifService.active || banner?.sbn?.key == sbn.key) return@blurredScreen
+            val latest = NotifService.active[sbn.key]
+            if (locked || latest == null) return@blurredScreen
             removeBanner()
             val glass = shot?.let { GlassSource(it, BLUR_SCALE.toFloat(), 0.35f) }
             lateinit var view: BannerView
-            view = BannerView(ContextThemeWrapper(this, R.style.Theme_Beranda), sbn, glass, onDetail = { showDetail(it) {} }) {
+            view = BannerView(ContextThemeWrapper(this, R.style.Theme_Beranda), latest, glass, onDetail = { showDetail(it) {} }) {
                 if (banner === view) removeBanner()
             }
             windowManager?.addView(view, overlay().apply {
@@ -645,7 +652,7 @@ class PanelService : AccessibilityService() {
                         Bitmap.createScaledBitmap(it, it.width / 2, it.height / 2, true).copy(Bitmap.Config.RGB_565, false)
                     }
                 }
-                handler.post { 
+                handler.post {
                     if (current === app) {
                         app.snapshot = small
                         tint(small)
